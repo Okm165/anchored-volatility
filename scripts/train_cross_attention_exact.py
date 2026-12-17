@@ -43,32 +43,34 @@ from vol_models.text_cache import TextEmbeddingCache
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Exact final model/training recipe
-MODEL_CFG = dict(
-    d_model=64,
-    n_heads=4,
-    n_plr_freqs=16,
-    d_plr_embed=8,
-    k_ensemble=16,
-    dropout=0.2,
-    eta_half_width=8.0,
-)
-TRAIN_CFG = dict(
-    seeds=(11, 22, 33, 44, 55),
-    max_epochs=80,
-    patience=15,
-    lr_neural=1e-3,
-    lr_anchor=1e-4,
-    weight_decay=5e-2,
-    anchor_weight_decay=1e-2,
-    grad_clip=1.0,
-    glm_l2_penalty=1e-2,
-    winsor_q=(0.005, 0.995),
-)
-
-
-def qlike_np(y, h):
-    return patton_qlike(np.asarray(y, dtype=np.float64), np.asarray(h, dtype=np.float64))
+# Exact final model/training recipe, derived from the single RunConfig source.
+_RUN_CFG = RunConfig()
+MODEL_CFG = {
+    k: getattr(_RUN_CFG, k)
+    for k in (
+        "d_model",
+        "n_heads",
+        "n_plr_freqs",
+        "d_plr_embed",
+        "k_ensemble",
+        "dropout",
+        "eta_half_width",
+    )
+}
+TRAIN_CFG = {
+    k: getattr(_RUN_CFG, k)
+    for k in (
+        "seeds",
+        "max_epochs",
+        "patience",
+        "lr_neural",
+        "lr_anchor",
+        "weight_decay",
+        "anchor_weight_decay",
+        "grad_clip",
+        "winsor_q",
+    )
+} | {"glm_l2_penalty": _RUN_CFG.glm_l2}
 
 
 def train_seed_rich(seed, data, ncfg):
@@ -436,13 +438,13 @@ def main():
         val_none = np.mean(np.stack(none_va_seeds), axis=0)
         # fold diagnostics summary
         y_te = y_all[te].astype(np.float64)
-        q_anchor = float(qlike_np(y_te, anchor_te).mean())
-        q_full = float(qlike_np(y_te, full_arr).mean())
-        q_none = float(qlike_np(y_te, none_arr).mean())
-        q_perm = float(qlike_np(y_te, perm_arr).mean())
-        q_va_anchor = float(qlike_np(val_y, val_anchor).mean())
-        q_va_full = float(qlike_np(val_y, val_full).mean())
-        q_va_none = float(qlike_np(val_y, val_none).mean())
+        q_anchor = float(patton_qlike(y_te, anchor_te).mean())
+        q_full = float(patton_qlike(y_te, full_arr).mean())
+        q_none = float(patton_qlike(y_te, none_arr).mean())
+        q_perm = float(patton_qlike(y_te, perm_arr).mean())
+        q_va_anchor = float(patton_qlike(val_y, val_anchor).mean())
+        q_va_full = float(patton_qlike(val_y, val_full).mean())
+        q_va_none = float(patton_qlike(val_y, val_none).mean())
         rec = {
             "fold_id": int(fold.fold_id),
             "split": fold.split,

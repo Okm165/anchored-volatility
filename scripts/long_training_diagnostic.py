@@ -36,22 +36,22 @@ from vol_models.news_tensors import build_news_tensors
 from vol_models.text_cache import TextEmbeddingCache
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_CFG = dict(
-    d_model=64,
-    n_heads=4,
-    n_plr_freqs=16,
-    d_plr_embed=8,
-    k_ensemble=16,
-    dropout=0.2,
-    eta_half_width=8.0,
-)
-SEEDS = (11, 22, 33, 44, 55)
+_RUN_CFG = RunConfig()
+MODEL_CFG = {
+    k: getattr(_RUN_CFG, k)
+    for k in (
+        "d_model",
+        "n_heads",
+        "n_plr_freqs",
+        "d_plr_embed",
+        "k_ensemble",
+        "dropout",
+        "eta_half_width",
+    )
+}
+SEEDS = _RUN_CFG.seeds
 DEFAULT_MAX_EPOCHS = 200
 DEFAULT_FOLD_IDS = [0, 8, 14, 24, 29, 32, 35]
-
-
-def qlike_np(y, h):
-    return patton_qlike(np.asarray(y, dtype=np.float64), np.asarray(h, dtype=np.float64))
 
 
 def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_epochs):
@@ -72,7 +72,7 @@ def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_e
         h_va0 = model.predict_variance(data.x_va, data.ne_va, data.dt_va, data.vm_va)
         val0 = float(qlike_from_predictions(data.y_va, h_va0).item())
         h_te0 = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-        test0 = float(qlike_np(y_te, h_te0.cpu().numpy()).mean())
+        test0 = float(patton_qlike(y_te, h_te0.cpu().numpy()).mean())
     best_val = val0
     best_state = copy.deepcopy(model.state_dict())
     best_epoch = 0
@@ -108,7 +108,7 @@ def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_e
             h_va = model.predict_variance(data.x_va, data.ne_va, data.dt_va, data.vm_va)
             val_q = float(qlike_from_predictions(data.y_va, h_va).item())
             h_te = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-            test_q = float(qlike_np(y_te, h_te.cpu().numpy()).mean())
+            test_q = float(patton_qlike(y_te, h_te.cpu().numpy()).mean())
         if val_q < best_val - 1e-6:
             best_val = val_q
             best_epoch = epoch + 1
@@ -133,7 +133,7 @@ def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_e
     model.eval()
     with torch.inference_mode():
         h_best_te = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-        best_test = float(qlike_np(y_te, h_best_te.cpu().numpy()).mean())
+        best_test = float(patton_qlike(y_te, h_best_te.cpu().numpy()).mean())
     return {
         "seed": seed,
         "initial_val_qlike": val0,
@@ -261,14 +261,14 @@ def main():
             sr = run_seed(
                 seed, data, ncfg, xs_te, anchor_te, ne_te, dt_te_t, vm_te_t, y_te, args.max_epochs
             )
-            sr["anchor_test_qlike"] = float(qlike_np(y_te, anchor_te).mean())
+            sr["anchor_test_qlike"] = float(patton_qlike(y_te, anchor_te).mean())
             sr["anchor_val_qlike"] = sr["initial_val_qlike"]
             seed_results.append(sr)
         rec = {
             "fold_id": fid,
             "split": fold.split,
             "dates": [str(d) for d in fold.test_dates],
-            "anchor_test_qlike": float(qlike_np(y_te, anchor_te).mean()),
+            "anchor_test_qlike": float(patton_qlike(y_te, anchor_te).mean()),
             "elapsed_s": time.time() - t0,
             "seeds": seed_results,
         }

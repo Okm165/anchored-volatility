@@ -75,7 +75,6 @@ def test_regime_slices_and_calibration_diagnostics() -> None:
     }
     slices = regime_slice_metrics(losses, vix)
     assert slices["n_total"] == 100 and slices["n_high_vix"] == 25 and slices["n_calm"] == 25
-    assert slices["n_low_vix"] == 25
     assert slices["models"]["anchor"]["high_vix_qlike"] == pytest.approx(2.0)
     assert slices["models"]["anchor"]["calm_qlike"] == pytest.approx(1.0)
     assert slices["models"]["net"]["high_vix_qlike"] == pytest.approx(1.0)

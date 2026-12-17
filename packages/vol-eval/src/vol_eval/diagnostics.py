@@ -30,7 +30,6 @@ def regime_slice_metrics(
         "n_total": vix.size,
         "n_high_vix": int(high.sum()),
         "n_calm": int(calm.sum()),
-        "n_low_vix": int(calm.sum()),
         "models": {},
     }
     for name, losses in losses_by_model.items():
@@ -41,7 +40,6 @@ def regime_slice_metrics(
             "overall_qlike": float(np.mean(arr)),
             "high_vix_qlike": float(np.mean(arr[high])) if high.any() else float("nan"),
             "calm_qlike": float(np.mean(arr[calm])) if calm.any() else float("nan"),
-            "low_vix_qlike": float(np.mean(arr[calm])) if calm.any() else float("nan"),
             "high_vix_mean_loss_share": float(arr[high].sum() / arr.sum())
             if arr.sum() > 0 and high.any()
             else float("nan"),
