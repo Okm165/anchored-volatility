@@ -247,7 +247,7 @@ def test_article_text_contract() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Exact AnchoredNewsVolatilityNet (cross-attention M3) architecture invariants
+# Exact AnchoredNewsVolatilityNet architecture invariants
 # ---------------------------------------------------------------------------
 
 import torch  # noqa: E402

@@ -227,8 +227,8 @@ def audit_oof_base(oof: pl.DataFrame) -> list[AuditIssue]:
         "y_rv",
         "vix_lag1",
         "has_news",
-        "pred_M0",
-        "pred_M3",
+        "pred_anchor",
+        "pred_net",
     ]
     missing = [c for c in required if c not in oof.columns]
     emit(

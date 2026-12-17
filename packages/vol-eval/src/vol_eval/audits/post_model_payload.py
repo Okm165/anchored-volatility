@@ -11,7 +11,7 @@ from vol_core.values import coerce_finite_float
 
 from vol_eval.audits.common import missing_keys, non_bool_keys, strict_string_list, string_list
 from vol_eval.config import MODEL_NAMES
-from vol_eval.ladder import CHECK_KEYS, CONDITION_KEYS, conditions_from_checks
+from vol_eval.promotion import CHECK_KEYS, CONDITION_KEYS, conditions_from_checks
 
 if TYPE_CHECKING:
     from vol_core.audit import AuditIssue
@@ -40,7 +40,7 @@ _REQUIRED_EVAL_KEYS: tuple[str, ...] = (
     "dm_alpha",
     "dm_horizon",
     "news_zero_fraction",
-    "calm_m3_over_m0_ratio",
+    "calm_net_over_anchor_ratio",
 )
 
 
@@ -199,27 +199,27 @@ def _audit_checks(
             f"{split_name} checks.news_coverage_sufficient="
             f"{checks['news_coverage_sufficient']} disagrees with news_zero_fraction={nz}",
         )
-    calm_ratio = coerce_finite_float(ev.get("calm_m3_over_m0_ratio"))
+    calm_ratio = coerce_finite_float(ev.get("calm_net_over_anchor_ratio"))
     if calm_ratio is None or calm_ratio <= 0.0:
         add_issue(
             issues,
             f"{split_name}_calm_ratio_invalid",
-            f"{split_name} evaluation calm_m3_over_m0_ratio is missing/invalid: "
-            f"{ev.get('calm_m3_over_m0_ratio')!r}",
+            f"{split_name} evaluation calm_net_over_anchor_ratio is missing/invalid: "
+            f"{ev.get('calm_net_over_anchor_ratio')!r}",
         )
-    elif checks["m3_calm_guardrail"] is not (calm_ratio <= 1.0 + calm_degradation_max):
+    elif checks["net_calm_guardrail"] is not (calm_ratio <= 1.0 + calm_degradation_max):
         add_issue(
             issues,
             f"{split_name}_checks_calm_guardrail_mismatch",
-            f"{split_name} checks.m3_calm_guardrail={checks['m3_calm_guardrail']} "
+            f"{split_name} checks.net_calm_guardrail={checks['net_calm_guardrail']} "
             f"disagrees with calm ratio {calm_ratio}",
         )
-    if not checks["m3_calm_guardrail"]:
+    if not checks["net_calm_guardrail"]:
         emit(
             issues,
             f"{split_name}_calm_guardrail_failed",
             1,
-            f"M3 calm-regime QLIKE ratio vs M0 = {ev.get('calm_m3_over_m0_ratio')} "
+            f"net calm-regime QLIKE ratio vs anchor = {ev.get('calm_net_over_anchor_ratio')} "
             f"(> {1.0 + calm_degradation_max})",
             severity="warning",
         )
@@ -238,12 +238,12 @@ def _audit_conditions(
     raw, valid = _bool_mapping_payload(split_name, ev, "conditions", CONDITION_KEYS, issues)
     if raw is None or not valid:
         return
-    c_m3, c_keep = (raw[k] for k in ("M3", "keep_m0"))
-    if c_keep != (not c_m3):
+    c_net, c_keep = (raw[k] for k in ("net", "keep_anchor"))
+    if c_keep != (not c_net):
         add_issue(
             issues,
-            f"{split_name}_conditions_keep_m0_inconsistent",
-            f"{split_name} keep_m0 is not the boolean negation of M3 promotion",
+            f"{split_name}_conditions_keep_anchor_inconsistent",
+            f"{split_name} keep_anchor is not the boolean negation of net promotion",
         )
     if checks_valid:
         expected = conditions_from_checks(checks)

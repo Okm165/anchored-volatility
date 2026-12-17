@@ -19,11 +19,11 @@ from vol_core.validation import (
 from vol_core.values import canonical_json
 from vol_data.contracts import validate_entity_id
 
-ModelId = Literal["M0", "M3"]
-Verdict = Literal["SHIP_M3_NEURAL", "KEEP_M0_PRICE_ONLY"]
+ModelId = Literal["anchor", "net"]
+Verdict = Literal["PROMOTE_NET", "KEEP_ANCHOR"]
 
-MODEL_NAMES: Final[tuple[ModelId, ...]] = ("M0", "M3")
-DM_PAIRS: Final[tuple[tuple[ModelId, ModelId], ...]] = (("M3", "M0"),)
+MODEL_NAMES: Final[tuple[ModelId, ...]] = ("anchor", "net")
+DM_PAIRS: Final[tuple[tuple[ModelId, ModelId], ...]] = (("net", "anchor"),)
 
 
 class PipelineError(RuntimeError):
@@ -49,7 +49,7 @@ class RunConfig:
     encoder_max_length: int = 128
     encoder_batch_size: int = 128
     verify_rocm_parity: bool = True
-    # AnchoredNewsVolatilityNet (cross-attention M3) hyperparameters — exact
+    # AnchoredNewsVolatilityNet hyperparameters — exact
     # final model contract values.
     d_model: int = 64
     n_heads: int = 4

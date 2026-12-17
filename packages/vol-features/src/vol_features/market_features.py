@@ -12,7 +12,7 @@ from vol_core.math_exact import (
 )
 from vol_core.values import coerce_finite_float
 
-from vol_features.panel_schema import M0_FEATURES
+from vol_features.panel_schema import MARKET_FEATURES
 from vol_features.surface import lagged_surface_point
 
 if TYPE_CHECKING:
@@ -84,9 +84,9 @@ def compute_market_features(
 
 
 def compute_feature_validity(market: MarketFeatures, news: NewsFeatures) -> bool:
-    """Validate every M0 market feature and news window field."""
+    """Validate every market feature and news window field."""
     del news
     market_map = cast("Mapping[str, object]", market)
     return market["has_prior_state"] and all(
-        coerce_finite_float(market_map[name]) is not None for name in M0_FEATURES
+        coerce_finite_float(market_map[name]) is not None for name in MARKET_FEATURES
     )

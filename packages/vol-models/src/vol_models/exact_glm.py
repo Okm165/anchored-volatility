@@ -291,7 +291,7 @@ class ConvexQlikeSpec:
     rescaling R_{>0}.
     """
 
-    model_name: str = "m0-qlike-pdv-cj-vix"
+    model_name: str = "anchor-qlike-pdv-cj-vix"
     l2_penalty: float = 1e-2
     winsor_q: tuple[float, float] = (0.005, 0.995)
     eta_half_width: float = 8.0

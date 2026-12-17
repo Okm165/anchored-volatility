@@ -10,7 +10,7 @@ import numpy.typing as npt
 import polars as pl
 from vol_core.audit import add_issue, emit, issue
 from vol_core.values import coerce_finite_float
-from vol_features.panel_schema import M0_FEATURES, M3_FEATURES
+from vol_features.panel_schema import MARKET_FEATURES
 
 if TYPE_CHECKING:
     from vol_core.audit import AuditIssue
@@ -21,7 +21,7 @@ def audit_eligible_feature_quality(
 ) -> tuple[list[AuditIssue], list[dict[str, Any]], float]:
     """Finite-value, outlier, constancy and collinearity checks on eligible rows."""
     issues: list[AuditIssue] = []
-    for cols_name, cols in (("M0", M0_FEATURES), ("M3", M3_FEATURES)):
+    for cols_name, cols in (("anchor", MARKET_FEATURES), ("net", MARKET_FEATURES)):
         bad = sum(
             eligible.filter(pl.col(c).is_null() | ~pl.col(c).is_finite()).height for c in cols
         )
@@ -79,7 +79,7 @@ def audit_eligible_feature_quality(
         )
     corr_issues, corr_rows = _audit_feature_correlations(eligible)
     issues.extend(corr_issues)
-    max_corr = _audit_m0_multicollinearity(eligible, issues)
+    max_corr = _audit_market_multicollinearity(eligible, issues)
     return issues, corr_rows, max_corr
 
 
@@ -91,7 +91,7 @@ def _audit_feature_correlations(
         logy = np.log(eligible.get_column("y_rv").to_numpy().astype(np.float64))
     logy_std = float(np.std(logy))
     corr_rows: list[dict[str, Any]] = []
-    for c in M3_FEATURES:
+    for c in MARKET_FEATURES:
         arr = eligible.get_column(c).to_numpy().astype(np.float64)
         std = float(np.std(arr))
         if std < 1e-12:
@@ -115,12 +115,12 @@ def _audit_feature_correlations(
     return issues, corr_rows
 
 
-def _audit_m0_multicollinearity(eligible: pl.DataFrame, issues: list[AuditIssue]) -> float:
-    m0_mat = eligible.select(list(M0_FEATURES)).to_numpy().astype(np.float64)
-    if m0_mat.shape[0] <= 10:
+def _audit_market_multicollinearity(eligible: pl.DataFrame, issues: list[AuditIssue]) -> float:
+    market_mat = eligible.select(list(MARKET_FEATURES)).to_numpy().astype(np.float64)
+    if market_mat.shape[0] <= 10:
         return 0.0
     with np.errstate(divide="ignore", invalid="ignore"):
-        cm = np.corrcoef(m0_mat, rowvar=False)
+        cm = np.corrcoef(market_mat, rowvar=False)
     cm = np.asarray(np.nan_to_num(cm, nan=0.0), dtype=np.float64)
     np.fill_diagonal(cm, 0.0)
     max_corr = float(np.max(np.abs(cm))) if cm.size else 0.0
@@ -128,8 +128,9 @@ def _audit_m0_multicollinearity(eligible: pl.DataFrame, issues: list[AuditIssue]
         i, j = np.unravel_index(int(np.argmax(np.abs(cm))), cm.shape)
         add_issue(
             issues,
-            "m0_multicollinearity",
-            f"M0 features {M0_FEATURES[i]} and {M0_FEATURES[j]} correlation {max_corr:.4f}",
+            "market_feature_multicollinearity",
+            f"market features {MARKET_FEATURES[i]} and {MARKET_FEATURES[j]} "
+            f"correlation {max_corr:.4f}",
             severity="warning",
         )
     return max_corr

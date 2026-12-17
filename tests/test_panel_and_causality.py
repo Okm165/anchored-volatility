@@ -19,8 +19,7 @@ from vol_features.news_features import (
 )
 from vol_features.panel_builder import build_volatility_panel, build_volatility_panel_from_surface
 from vol_features.panel_schema import (
-    M0_FEATURES,
-    M3_FEATURES,
+    MARKET_FEATURES,
     PANEL_DECISION_COLUMNS,
     PANEL_FINITE_FLOAT_COLUMNS,
     PANEL_NON_NULL_COLUMNS,
@@ -84,14 +83,14 @@ def test_clean_synthetic_panel_contract_and_identity() -> None:
     assert half.filter(pl.col("model_eligible") | pl.col("target_valid")).height == 0
     assert set(half.get_column("expected_bars").to_list()) == {42}
     assert (elig.get_column("y_rv") > 0).all()
-    for c in M3_FEATURES:
+    for c in MARKET_FEATURES:
         assert elig.select(pl.col(c).is_null() | ~pl.col(c).is_finite()).to_series().sum() == 0
     assert panel.get_column("session_date").is_sorted()
     assert not panel.select("session_date").is_duplicated().any()
     assert (
         panel.filter(pl.col("session_date") == dt.date(2024, 7, 8)).get_column("gap_days")[0] == 3
     )
-    assert (len(M0_FEATURES), len(M3_FEATURES)) == (8, 8)
+    assert (len(MARKET_FEATURES), len(MARKET_FEATURES)) == (8, 8)
 
 
 def test_cboe_lag_is_strictly_t_minus_one() -> None:

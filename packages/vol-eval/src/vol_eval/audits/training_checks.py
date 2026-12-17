@@ -356,7 +356,7 @@ def _audit_gate_state(
             issues,
             "gate_effectively_closed",
             f"{frac_effective_closed:.1%} of seed runs ended with |tanh(gate)| < 0.01; "
-            "M3 predictions are practically identical to the M0 anchor "
+            "net predictions are practically identical to the anchor "
             "(under-training or zero-news-signal early-stop)",
             severity="warning",
             count=round(frac_effective_closed * n_runs),

@@ -14,13 +14,13 @@ from vol_eval.audits.training import seed_variance_diagnostics
 from vol_eval.config import DM_PAIRS, MODEL_NAMES, RunConfig
 from vol_eval.diagnostics import calibration_diagnostics, per_year_metrics, regime_slice_metrics
 from vol_eval.inference import dm_hln_test, model_confidence_set, rolling_dm_hln
-from vol_eval.ladder import (
+from vol_eval.losses import patton_qlike
+from vol_eval.promotion import (
     DM_CHECK_KEYS,
     conditions_from_checks,
     sig_beats,
     verdict_from_conditions,
 )
-from vol_eval.losses import patton_qlike
 
 if TYPE_CHECKING:
     from vol_eval.audits.common import SeedVarianceResult
@@ -88,22 +88,22 @@ def _calm_guardrail(slices: object, cfg: RunConfig) -> tuple[bool, float]:
         if isinstance(raw_slice_models, Mapping)
         else cast("Mapping[str, Any]", {})
     )
-    raw_m0 = slice_models.get("M0")
-    raw_m3 = slice_models.get("M3")
-    m0_slice: Mapping[str, Any] = (
-        cast("Mapping[str, Any]", raw_m0)
-        if isinstance(raw_m0, Mapping)
+    raw_anchor = slice_models.get("anchor")
+    raw_net = slice_models.get("net")
+    anchor_slice: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", raw_anchor)
+        if isinstance(raw_anchor, Mapping)
         else cast("Mapping[str, Any]", {})
     )
-    m3_slice: Mapping[str, Any] = (
-        cast("Mapping[str, Any]", raw_m3)
-        if isinstance(raw_m3, Mapping)
+    net_slice: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", raw_net)
+        if isinstance(raw_net, Mapping)
         else cast("Mapping[str, Any]", {})
     )
-    calm_m0 = coerce_finite_float(m0_slice.get("calm_qlike"))
-    calm_m3 = coerce_finite_float(m3_slice.get("calm_qlike"))
-    if calm_m0 is not None and calm_m3 is not None and calm_m0 > 0.0:
-        calm_ratio = calm_m3 / calm_m0
+    calm_anchor = coerce_finite_float(anchor_slice.get("calm_qlike"))
+    calm_net = coerce_finite_float(net_slice.get("calm_qlike"))
+    if calm_anchor is not None and calm_net is not None and calm_anchor > 0.0:
+        calm_ratio = calm_net / calm_anchor
         return (calm_ratio <= 1.0 + cfg.calm_degradation_max, calm_ratio)
     return (False, float("nan"))
 
@@ -122,8 +122,8 @@ def split_conditions(
     checks: dict[str, bool] = {
         "mcs_ok": mcs_ok,
         "news_coverage_sufficient": news_coverage_sufficient,
-        "m0_excluded_mcs": mcs_ok and "M0" not in included,
-        "m3_in_mcs": mcs_ok and "M3" in included,
+        "anchor_excluded_mcs": mcs_ok and "anchor" not in included,
+        "net_in_mcs": mcs_ok and "net" in included,
     }
     dm_map = (
         cast("Mapping[str, Any]", dm) if isinstance(dm, Mapping) else cast("Mapping[str, Any]", {})
@@ -132,14 +132,14 @@ def split_conditions(
         entry = dm_map.get(pair)
         checks[check_key] = sig_beats(entry, cfg.dm_alpha)
     calm_guardrail, calm_ratio = _calm_guardrail(slices, cfg)
-    checks["m3_calm_guardrail"] = calm_guardrail
+    checks["net_calm_guardrail"] = calm_guardrail
     conditions = conditions_from_checks(checks)
     return checks, conditions, news_zero_fraction, calm_ratio
 
 
 _PROMOTION_REASONS: dict[str, str] = {
-    "SHIP_M3_NEURAL": (
-        "M3 satisfies all MCS, DM-HLN and calm-regime guardrail conditions on both dev and lockbox"
+    "PROMOTE_NET": (
+        "net satisfies all MCS, DM-HLN and calm-regime guardrail conditions on both dev and lockbox"
     ),
 }
 
@@ -176,8 +176,8 @@ def _verdict_reasons(
         )
         return reasons
     for split_name, conditions in (("dev", dev_conditions), ("lockbox", lockbox_conditions)):
-        if not conditions.get("M3", False):
-            reasons.append(f"{split_name}: M3 promotion conditions not met")
+        if not conditions.get("net", False):
+            reasons.append(f"{split_name}: net promotion conditions not met")
     reasons.append(
         "fallback: deploy 8-parameter convex QLIKE-PDV-CJ-VIX anchor at near-zero serving cost"
     )
@@ -268,7 +268,7 @@ def _dm_tables(
         if a in losses and b in losses:
             dm[f"{a}_vs_{b}"] = _safe_dm(losses, a, b, cfg.dm_horizon)
     rolling_dm: dict[str, Any] = {}
-    for a, b in (("M3", "M0"),):
+    for a, b in DM_PAIRS:
         if a in losses and b in losses and (losses[a].size >= 60):
             rw = rolling_dm_hln(
                 losses[a],
@@ -317,7 +317,7 @@ def _mcs_table(losses: dict[str, np.ndarray], models: list[str], cfg: RunConfig)
 
 
 def _seed_variance_from_frame(df: pl.DataFrame) -> SeedVarianceResult | None:
-    seed_cols = [c for c in df.columns if c.startswith("m3_seed_")]
+    seed_cols = [c for c in df.columns if c.startswith("net_seed_")]
     if not seed_cols:
         return None
     seed_arrays: list[np.ndarray] = []
@@ -337,10 +337,10 @@ def evaluate_oof_split(oof_split: pl.DataFrame, cfg: RunConfig) -> dict[str, Any
             "reason": "empty OOF split",
             "n": 0,
             "checks": {},
-            "conditions": {"M3": False, "keep_m0": True},
+            "conditions": {"net": False, "keep_anchor": True},
         }
     df = oof_split.sort("session_date")
-    required = ["session_date", "y_rv", "pred_M0", "pred_M3", "vix_lag1"]
+    required = ["session_date", "y_rv", "pred_anchor", "pred_net", "vix_lag1"]
     for c in required:
         if c not in df.columns:
             raise ValueError(f"OOF missing required column {c}")
@@ -378,7 +378,7 @@ def evaluate_oof_split(oof_split: pl.DataFrame, cfg: RunConfig) -> dict[str, Any
         "per_year": yearly,
         "seed_variance": seed_diag,
         "news_zero_fraction": news_zero_fraction,
-        "calm_m3_over_m0_ratio": calm_ratio,
+        "calm_net_over_anchor_ratio": calm_ratio,
         "checks": checks,
         "conditions": conditions,
     }

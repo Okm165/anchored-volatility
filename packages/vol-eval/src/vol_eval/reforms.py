@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 from vol_core.validation import is_strict_int
 from vol_core.values import canonical_json, json_safe
 from vol_data.io import dataframe_content_sha256, sha256_file
-from vol_features.panel_schema import M0_FEATURES, M3_FEATURES
+from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.text_config import MAX_CHRONO_CHECKPOINT_YEAR
 
 from vol_eval.config import MODEL_NAMES
@@ -39,7 +39,7 @@ def _study_goals_section(cfg: RunConfig) -> dict[str, Any]:
         "final_model": "AnchoredNewsVolatilityNet",
         "models_evaluated": list(MODEL_NAMES),
         "verdict_rule": (
-            f"Promotion requires MCS exclusion of M0 anchor, M3 beating M0 in DM-HLN "
+            f"Promotion requires MCS exclusion of the anchor, net beating anchor in DM-HLN "
             f"p<{cfg.dm_alpha:g}, and calm-regime guardrail on BOTH "
             f"{cfg.dev_start}..{cfg.dev_end} OOF and {cfg.lockbox_start}..{cfg.lockbox_end} "
             f"post-cutoff lockbox."
@@ -152,7 +152,7 @@ def _preprocessing_section(cfg: RunConfig) -> dict[str, Any]:
         "glm_l2_penalty": cfg.glm_l2,
         "max_headlines": cfg.max_headlines,
         "text_window": "up-to-64-most-recent-strictly-pre-cutoff-24h",
-        "m3_ensemble": "5-random-seeds-variance-space-mean",
+        "net_ensemble": "5-random-seeds-variance-space-mean",
     }
 
 
@@ -198,19 +198,19 @@ def _embedding_cache_provenance(root: Path, walk: WalkForwardResult) -> dict[str
 
 def _models_section(root: Path, cfg: RunConfig, walk: WalkForwardResult) -> dict[str, Any]:
     return {
-        "M0": {
+        "anchor": {
             "role": "fold-local convex QLIKE Gamma-GLM skip anchor inside the final model",
-            "features": list(M0_FEATURES),
-            "n_features": len(M0_FEATURES),
+            "features": list(MARKET_FEATURES),
+            "n_features": len(MARKET_FEATURES),
             "l2_penalty": cfg.glm_l2,
         },
-        "M3": {
+        "net": {
             "type": (
                 "AnchoredNewsVolatilityNet (PLR + continuous-time text cross-attention "
                 "+ SwiGLU + TabM-mini K=16 + zero-init tanh gate over convex GLM anchor)"
             ),
-            "anchor_features": list(M3_FEATURES),
-            "market_features": list(M3_FEATURES),
+            "anchor_features": list(MARKET_FEATURES),
+            "market_features": list(MARKET_FEATURES),
             "max_headlines": cfg.max_headlines,
             "text_encoder": cfg.text_encoder,
             "text_window": "up-to-64-most-recent-strictly-pre-cutoff-24h",

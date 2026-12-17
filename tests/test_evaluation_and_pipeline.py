@@ -42,9 +42,9 @@ from vol_eval.pipeline import (
 
 def test_qlike_loss_matrix_and_validation() -> None:
     y = np.array([1e-4, 2e-4, 5e-4])
-    preds = {"M0": y * 1.2, "M3": y.copy()}
-    names, mat = qlike_loss_matrix(y, preds, ["M3", "M0"])
-    assert names == ["M3", "M0"]
+    preds = {"anchor": y * 1.2, "net": y.copy()}
+    names, mat = qlike_loss_matrix(y, preds, ["net", "anchor"])
+    assert names == ["net", "anchor"]
     assert mat.shape == (3, 2)
     assert np.allclose(mat[:, 0], 0.0, atol=1e-15)
     assert np.all(mat[:, 1:] > 0.0)
@@ -81,18 +81,18 @@ def test_regime_slices_and_calibration_diagnostics() -> None:
     rng = np.random.default_rng(1)
     vix = np.linspace(10.0, 40.0, 100)
     losses = {
-        "M0": np.where(vix >= np.quantile(vix, 0.75), 2.0, 1.0),
-        "M3": np.ones(100),
+        "anchor": np.where(vix >= np.quantile(vix, 0.75), 2.0, 1.0),
+        "net": np.ones(100),
     }
     slices = regime_slice_metrics(losses, vix)
     assert slices["n_total"] == 100 and slices["n_high_vix"] == 25 and slices["n_calm"] == 25
     assert slices["n_low_vix"] == 25
-    assert slices["models"]["M0"]["high_vix_qlike"] == pytest.approx(2.0)
-    assert slices["models"]["M0"]["calm_qlike"] == pytest.approx(1.0)
-    assert slices["models"]["M3"]["high_vix_qlike"] == pytest.approx(1.0)
-    assert slices["models"]["M0"]["high_vix_mean_loss_share"] == pytest.approx(0.4)
+    assert slices["models"]["anchor"]["high_vix_qlike"] == pytest.approx(2.0)
+    assert slices["models"]["anchor"]["calm_qlike"] == pytest.approx(1.0)
+    assert slices["models"]["net"]["high_vix_qlike"] == pytest.approx(1.0)
+    assert slices["models"]["anchor"]["high_vix_mean_loss_share"] == pytest.approx(0.4)
     with pytest.raises(ValueError):
-        regime_slice_metrics({"M0": np.ones(10)}, vix)
+        regime_slice_metrics({"anchor": np.ones(10)}, vix)
 
     y = np.abs(rng.normal(1e-4, 1e-5, size=60)) + 1e-5
     perfect = calibration_diagnostics(
@@ -118,10 +118,10 @@ def test_regime_slices_and_calibration_diagnostics() -> None:
     # per-year metrics
     dates = ["2024-01-02"] * 30 + ["2025-01-02"] * 30
     yy = np.concatenate([y[:30] * 0 + 1e-4, y[:30] * 0 + 2e-4])
-    pyr = per_year_metrics(dates, yy, {"M0": yy, "M3": yy * 0.9})
+    pyr = per_year_metrics(dates, yy, {"anchor": yy, "net": yy * 0.9})
     assert set(pyr.keys()) == {"2024", "2025"}
-    assert pyr["2024"]["M0"] == 0.0 and pyr["2025"]["M0"] == 0.0
-    assert pyr["2024"]["M3"] > 0.0
+    assert pyr["2024"]["anchor"] == 0.0 and pyr["2025"]["anchor"] == 0.0
+    assert pyr["2024"]["net"] > 0.0
     with pytest.raises(ValueError):
         calibration_diagnostics(np.array([1.0, 2.0]), np.array([1.0]))
 
@@ -378,20 +378,18 @@ def _ev(cond: dict[str, bool], ok: bool = True) -> dict[str, Any]:
 
 
 def test_verdict_branch_matrix() -> None:
-    m3_true = {"M3": True, "keep_m0": False}
-    none_true = {"M3": False, "keep_m0": True}
-    assert compute_verdict(_ev(m3_true), _ev(m3_true))["verdict"] == "SHIP_M3_NEURAL"
-    assert compute_verdict(_ev(m3_true), _ev(none_true))["verdict"] == "KEEP_M0_PRICE_ONLY"
-    assert compute_verdict(_ev(none_true), _ev(m3_true))["verdict"] == "KEEP_M0_PRICE_ONLY"
-    assert compute_verdict(_ev(none_true), _ev(none_true))["verdict"] == "KEEP_M0_PRICE_ONLY"
+    net_true = {"net": True, "keep_anchor": False}
+    none_true = {"net": False, "keep_anchor": True}
+    assert compute_verdict(_ev(net_true), _ev(net_true))["verdict"] == "PROMOTE_NET"
+    assert compute_verdict(_ev(net_true), _ev(none_true))["verdict"] == "KEEP_ANCHOR"
+    assert compute_verdict(_ev(none_true), _ev(net_true))["verdict"] == "KEEP_ANCHOR"
+    assert compute_verdict(_ev(none_true), _ev(none_true))["verdict"] == "KEEP_ANCHOR"
     # Missing/empty lockbox always forces conservative fallback even if dev looks great
-    v_missing = compute_verdict(_ev(m3_true), _ev(m3_true, ok=False))
-    assert (
-        v_missing["verdict"] == "KEEP_M0_PRICE_ONLY" and v_missing["both_splits_available"] is False
-    )
+    v_missing = compute_verdict(_ev(net_true), _ev(net_true, ok=False))
+    assert v_missing["verdict"] == "KEEP_ANCHOR" and v_missing["both_splits_available"] is False
     # Conditions output captures both splits
-    out = compute_verdict(_ev(m3_true), _ev(m3_true))
-    assert out["dev_conditions"] == m3_true and out["lockbox_conditions"] == m3_true
+    out = compute_verdict(_ev(net_true), _ev(net_true))
+    assert out["dev_conditions"] == net_true and out["lockbox_conditions"] == net_true
     assert out["both_splits_required"] is True
 
 
@@ -436,7 +434,7 @@ def _tiny_cfg() -> RunConfig:
 def test_end_to_end_synthetic_pipeline_artifacts_and_determinism(tmp_path: Path) -> None:
     cfg = _tiny_cfg()
     summary1 = run_end_to_end(tmp_path, cfg, source="synthetic", prefer_cpu=True, do_ingest=True)
-    assert summary1["verdict"] in {"SHIP_M3_NEURAL", "KEEP_M0_PRICE_ONLY"}
+    assert summary1["verdict"] in {"PROMOTE_NET", "KEEP_ANCHOR"}
     assert summary1["causal_prefix_invariance_passed"] is True
     coverage = summary1["coverage"]
     assert coverage["n_eligible_sessions_with_news"] > 0
@@ -589,7 +587,7 @@ def test_prepare_rejects_data_anomalies_end_to_end(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Configuration validation, M3-absence conservatism, CLI and snapshot hygiene
+# Configuration validation, net-absence conservatism, CLI and snapshot hygiene
 # ---------------------------------------------------------------------------
 
 
@@ -672,44 +670,44 @@ def test_split_conditions_requires_valid_mcs_included_list() -> None:
     dm: dict[str, dict[str, Any]] = {}
     valid_mcs: dict[str, Any] = {
         "ok": True,
-        "included": ["M3"],
-        "excluded": ["M0"],
+        "included": ["net"],
+        "excluded": ["anchor"],
     }
     checks, conditions, _, _ = split_conditions(
         frame, cfg=cfg, mcs_dict=valid_mcs, dm=dm, slices=slices
     )
-    assert checks["mcs_ok"] is True and checks["m0_excluded_mcs"] is True
-    assert checks["m3_in_mcs"] is True and conditions["keep_m0"] is True
+    assert checks["mcs_ok"] is True and checks["anchor_excluded_mcs"] is True
+    assert checks["net_in_mcs"] is True and conditions["keep_anchor"] is True
     malformed_cases = (
         {"ok": True},
         {"ok": True, "included": None},
-        {"ok": True, "included": ["M3", 2]},
-        {"ok": True, "included": ["M3", "M3"]},
-        {"ok": False, "included": ["M3"]},
+        {"ok": True, "included": ["net", 2]},
+        {"ok": True, "included": ["net", "net"]},
+        {"ok": False, "included": ["net"]},
     )
     for bad in malformed_cases:
         checks_bad, cond_bad, _, _ = split_conditions(
             frame, cfg=cfg, mcs_dict=bad, dm=dm, slices=slices
         )
         assert checks_bad["mcs_ok"] is False, bad
-        assert checks_bad["m0_excluded_mcs"] is False, bad
-        assert checks_bad["m3_in_mcs"] is False, bad
-        assert cond_bad == {"M3": False, "keep_m0": True}, bad
+        assert checks_bad["anchor_excluded_mcs"] is False, bad
+        assert checks_bad["net_in_mcs"] is False, bad
+        assert cond_bad == {"net": False, "keep_anchor": True}, bad
 
 
 def test_split_conditions_guards_malformed_mcs_partition_dm_and_slices() -> None:
     from vol_eval.evaluation import split_conditions
-    from vol_eval.ladder import sig_beats
+    from vol_eval.promotion import sig_beats
 
     cfg = RunConfig()
     frame = pl.DataFrame({"has_news": [1.0, 1.0]})
     slices: dict[str, Any] = {"models": {}}
     dm: dict[str, dict[str, Any]] = {}
     malformed_partitions = (
-        {"ok": True, "included": ["M3", "X"], "excluded": ["M0"]},
-        {"ok": True, "included": ["M3"], "excluded": ["M3"]},
-        {"ok": True, "included": ["M3"], "excluded": []},
-        {"ok": True, "included": ["M3"], "excluded": "M0"},
+        {"ok": True, "included": ["net", "X"], "excluded": ["anchor"]},
+        {"ok": True, "included": ["net"], "excluded": ["net"]},
+        {"ok": True, "included": ["net"], "excluded": []},
+        {"ok": True, "included": ["net"], "excluded": "anchor"},
     )
     for bad in malformed_partitions:
         checks, conditions, _, _ = split_conditions(
@@ -720,18 +718,18 @@ def test_split_conditions_guards_malformed_mcs_partition_dm_and_slices() -> None
             slices=slices,
         )
         assert checks["mcs_ok"] is False, bad
-        assert conditions["keep_m0"] is True, bad
+        assert conditions["keep_anchor"] is True, bad
     checks, conditions, _, ratio = split_conditions(
         frame,
         cfg=cfg,
-        mcs_dict={"ok": True, "included": ["M3"], "excluded": ["M0"]},
-        dm=cast("Any", {"M3_vs_M0": "not-a-mapping"}),
-        slices=cast("Any", {"models": {"M0": None, "M3": {"calm_qlike": "bad"}}}),
+        mcs_dict={"ok": True, "included": ["net"], "excluded": ["anchor"]},
+        dm=cast("Any", {"net_vs_anchor": "not-a-mapping"}),
+        slices=cast("Any", {"models": {"anchor": None, "net": {"calm_qlike": "bad"}}}),
     )
-    assert checks["m3_beats_m0"] is False
-    assert checks["m3_calm_guardrail"] is False
+    assert checks["net_beats_anchor"] is False
+    assert checks["net_calm_guardrail"] is False
     assert math.isnan(ratio)
-    assert conditions["keep_m0"] is True
+    assert conditions["keep_anchor"] is True
 
     # sig_beats rejects non-finite/out-of-range p-values and non-mapping payloads.
     assert sig_beats({"ok": True, "mean_loss_diff": -1.0, "p_value": -0.1}, 0.05) is False
@@ -956,8 +954,8 @@ def test_evaluate_oof_split_rejects_duplicate_dates() -> None:
         {
             "session_date": [dt.date(2024, 1, 2), dt.date(2024, 1, 2)],
             "y_rv": [1e-4, 1e-4],
-            "pred_M0": [1e-4, 1e-4],
-            "pred_M3": [1e-4, 1e-4],
+            "pred_anchor": [1e-4, 1e-4],
+            "pred_net": [1e-4, 1e-4],
             "vix_lag1": [15.0, 15.0],
         }
     )

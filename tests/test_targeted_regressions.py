@@ -30,7 +30,7 @@ from vol_eval.causality_gate import assert_causal_prefix_invariance
 from vol_eval.config import RunConfig
 from vol_eval.folds import FoldSpec
 from vol_eval.losses import patton_qlike
-from vol_eval.walk_forward import fit_m3_fold, load_encoder_for_year
+from vol_eval.walk_forward import fit_net_fold, load_encoder_for_year
 from vol_features.panel_builder import build_volatility_panel
 from vol_features.panel_schema import PanelConfig
 from vol_features.target_features import intraday_bns, make_memory_state, update_memory_kernels
@@ -351,7 +351,7 @@ def test_build_news_tensors_order_and_cap_validation(tmp_path: Path) -> None:
     assert dt_trunc[0, 0] == pytest.approx(1.0)
 
 
-def test_fit_m3_fold_materializes_window_before_test_headlines(
+def test_fit_net_fold_materializes_window_before_test_headlines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import vol_eval.walk_forward as wf
@@ -449,7 +449,7 @@ def test_fit_m3_fold_materializes_window_before_test_headlines(
     monkeypatch.setattr(wf, "fit_embargoed_multiseed_fold", fake_fit)
     x_mkt = np.random.default_rng(0).normal(size=(6, 4))
     y_all = np.full(6, 1e-4)
-    result = fit_m3_fold(
+    result = fit_net_fold(
         fold=fold,
         eligible=panel,
         y_all=y_all,
@@ -840,16 +840,16 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
             "z_f": [0.1, -0.2],
             "has_news": [1.0, 0.0],
             "n_news_bucket": [1, 0],
-            "pred_M0": [1.1e-4, 2.1e-4],
-            "pred_M3": [1.15e-4, 2.15e-4],
-            "m3_seed_11": [1.1e-4, 2.1e-4],
-            "m3_seed_22": [1.2e-4, 2.2e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4],
+            "pred_net": [1.15e-4, 2.15e-4],
+            "net_seed_11": [1.1e-4, 2.1e-4],
+            "net_seed_22": [1.2e-4, 2.2e-4],
         }
     )
-    models = ["M0", "M3"]
+    models = ["anchor", "net"]
     cal: dict[str, Any] = {"anomalies": [], "mean_ratio_y_over_h": 1.0}
     dm = {
-        "M3_vs_M0": {
+        "net_vs_anchor": {
             "ok": True,
             "mean_loss_diff": 0.0,
             "p_value": 1.0,
@@ -882,16 +882,16 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
             "dm_alpha": 0.05,
             "dm_horizon": 1,
             "news_zero_fraction": 0.0,
-            "calm_m3_over_m0_ratio": 1.0,
+            "calm_net_over_anchor_ratio": 1.0,
             "checks": {
                 "mcs_ok": True,
                 "news_coverage_sufficient": True,
-                "m0_excluded_mcs": False,
-                "m3_in_mcs": True,
-                "m3_beats_m0": False,
-                "m3_calm_guardrail": True,
+                "anchor_excluded_mcs": False,
+                "net_in_mcs": True,
+                "net_beats_anchor": False,
+                "net_calm_guardrail": True,
             },
-            "conditions": {"M3": False, "keep_m0": True},
+            "conditions": {"net": False, "keep_anchor": True},
             "mcs": {
                 "ok": True,
                 "included": list(models),
@@ -916,7 +916,7 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
             "test_news_fraction": 0.5,
         }
     ]
-    verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
+    verdict = {"verdict": "KEEP_ANCHOR"}
     training_missing: dict[str, Any] = {
         "passed": True,
         "issues": [],
@@ -937,9 +937,9 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
     )
     # Verdict payload inconsistent with promoted condition produces an error.
     promoted_dev = _eval()
-    promoted_dev["conditions"] = {"M3": True, "keep_m0": False}
+    promoted_dev["conditions"] = {"net": True, "keep_anchor": False}
     promoted_lock = _eval()
-    promoted_lock["conditions"] = {"M3": True, "keep_m0": False}
+    promoted_lock["conditions"] = {"net": True, "keep_anchor": False}
     res_v = audit_oof_post_model(
         oof,
         promoted_dev,
@@ -949,7 +949,7 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
             "issues": [],
             "summary": {"n_seed_runs": 2, "fold_seed_counts": {"0": 2}},
         },
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
         expected_seeds=(11, 22),
         fold_records=records,
     )

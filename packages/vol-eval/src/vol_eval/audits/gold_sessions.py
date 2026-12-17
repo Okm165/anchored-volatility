@@ -9,7 +9,7 @@ import polars as pl
 from vol_core.audit import emit, issue
 from vol_core.values import coerce_int, coerce_utc_datetime, to_utc_ns
 from vol_data.calendar import decision_cutoff_utc, session_schedule
-from vol_features.panel_schema import M0_FEATURES, PANEL_BNS_COLUMNS
+from vol_features.panel_schema import MARKET_FEATURES, PANEL_BNS_COLUMNS
 
 if TYPE_CHECKING:
     from vol_core.audit import AuditIssue
@@ -331,12 +331,12 @@ def audit_eligibility_flags(panel: pl.DataFrame) -> list[AuditIssue]:
     bad_feat_nonfinite = 0
     fv = panel.filter(pl.col("feature_valid"))
     if fv.height > 0:
-        for c in M0_FEATURES:
+        for c in MARKET_FEATURES:
             bad_feat_nonfinite += fv.filter(pl.col(c).is_null() | ~pl.col(c).is_finite()).height
     emit(
         issues,
-        "feature_valid_nonfinite_m0",
+        "feature_valid_nonfinite_anchor",
         bad_feat_nonfinite,
-        "feature_valid rows have null/non-finite M0 features",
+        "feature_valid rows have null/non-finite market features",
     )
     return issues

@@ -11,6 +11,7 @@ import numpy as np
 import polars as pl
 import torch
 from vol_data.lake import default_gold_layout
+from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.anchored import NeuralVolConfig
 from vol_models.neural.text_backbone import make_text_encoder
 from vol_models.neural.text_config import (
@@ -49,7 +50,7 @@ class WalkForwardResult:
 
 
 @dataclass(frozen=True, slots=True)
-class M3FoldResult:
+class NetFoldResult:
     anchor_pred: np.ndarray
     pred: np.ndarray
     seed_pred_cols: dict[int, np.ndarray]
@@ -120,7 +121,7 @@ def load_encoder_for_year(
 
 def neural_config(cfg: RunConfig, d_text_in: int) -> NeuralVolConfig:
     return NeuralVolConfig(
-        n_market_features=len(feature_matrix_columns("M0")),
+        n_market_features=len(MARKET_FEATURES),
         d_text_in=d_text_in,
         d_model=cfg.d_model,
         n_heads=cfg.n_heads,
@@ -130,12 +131,6 @@ def neural_config(cfg: RunConfig, d_text_in: int) -> NeuralVolConfig:
         dropout=cfg.dropout,
         eta_half_width=cfg.eta_half_width,
     )
-
-
-def feature_matrix_columns(model_id: str) -> tuple[str, ...]:
-    from vol_features.panel_schema import feature_columns
-
-    return feature_columns(model_id)
 
 
 def per_seed_predictions(
@@ -161,7 +156,7 @@ def per_seed_predictions(
     return out
 
 
-def _fit_m3_window(
+def _fit_net_window(
     *,
     fold: FoldSpec,
     eligible: pl.DataFrame,
@@ -206,7 +201,7 @@ def _fit_m3_window(
     return fitted_net
 
 
-def _predict_m3_test(
+def _predict_net_test(
     *,
     fold: FoldSpec,
     eligible: pl.DataFrame,
@@ -219,14 +214,14 @@ def _predict_m3_test(
     if not np.array_equal(
         test_slice, np.arange(int(test_slice[0]), int(test_slice[0]) + test_slice.size)
     ):
-        raise AssertionError("fold test_idx must be contiguous for M3 slice materialization")
+        raise AssertionError("fold test_idx must be contiguous for net slice materialization")
     test_panel = eligible.slice(int(test_slice[0]), test_slice.size)
     emb_te, dt_te, valid_te = build_news_tensors(test_panel, cache, max_headlines=cfg.max_headlines)
     if emb_te.shape[0] != test_slice.size:
         raise AssertionError("Test news tensor slice length mismatch")
     p3 = fitted_net.predict(x_mkt[test_slice], emb_te, dt_te, valid_te)
     if not (np.all(np.isfinite(p3)) and np.all(p3 > 0)):
-        raise RuntimeError(f"Non-finite/non-positive M3 prediction in fold {fold.fold_id}")
+        raise RuntimeError(f"Non-finite/non-positive net prediction in fold {fold.fold_id}")
     anchor_pred = fitted_net.glm_anchor.predict(x_mkt[test_slice])
     if not (np.all(np.isfinite(anchor_pred)) and np.all(anchor_pred > 0)):
         raise RuntimeError(f"Non-finite/non-positive anchor prediction in fold {fold.fold_id}")
@@ -243,7 +238,7 @@ def _predict_m3_test(
     return (anchor_pred, p3, seed_pred_cols)
 
 
-def _m3_seed_diagnostics(
+def _net_seed_diagnostics(
     fitted_net: FittedAnchoredEnsembleFold, fold: FoldSpec
 ) -> list[dict[str, Any]]:
     seed_diags: list[dict[str, Any]] = []
@@ -262,7 +257,7 @@ def _m3_seed_diagnostics(
     return seed_diags
 
 
-def fit_m3_fold(
+def fit_net_fold(
     *,
     fold: FoldSpec,
     eligible: pl.DataFrame,
@@ -273,7 +268,7 @@ def fit_m3_fold(
     cache_root: Path,
     encoder_cache: dict[int, tuple[TextEncoder, TextEmbeddingCache]],
     encoder_info: dict[str, Any],
-) -> M3FoldResult:
+) -> NetFoldResult:
     enc, cache = load_encoder_for_year(
         ckpt_year=fold.ckpt_year,
         test_year=fold.test_year,
@@ -283,7 +278,7 @@ def fit_m3_fold(
         encoder_cache=encoder_cache,
         encoder_info=encoder_info,
     )
-    fitted_net = _fit_m3_window(
+    fitted_net = _fit_net_window(
         fold=fold,
         eligible=eligible,
         y_all=y_all,
@@ -293,7 +288,7 @@ def fit_m3_fold(
         cache=cache,
         device=device,
     )
-    anchor_pred, p3, seed_pred_cols = _predict_m3_test(
+    anchor_pred, p3, seed_pred_cols = _predict_net_test(
         fold=fold,
         eligible=eligible,
         x_mkt=x_mkt,
@@ -301,11 +296,11 @@ def fit_m3_fold(
         cfg=cfg,
         cache=cache,
     )
-    seed_diags = _m3_seed_diagnostics(fitted_net, fold)
+    seed_diags = _net_seed_diagnostics(fitted_net, fold)
     del fitted_net
     if device.type == "cuda":
         torch.cuda.empty_cache()
-    return M3FoldResult(
+    return NetFoldResult(
         anchor_pred=anchor_pred, pred=p3, seed_pred_cols=seed_pred_cols, seed_diags=seed_diags
     )
 
@@ -322,7 +317,7 @@ def _predict_fold(
     encoder_cache: dict[int, tuple[TextEncoder, TextEmbeddingCache]],
     encoder_info: dict[str, Any],
 ) -> tuple[dict[str, np.ndarray], dict[int, np.ndarray], list[dict[str, Any]]]:
-    m3_res = fit_m3_fold(
+    net_res = fit_net_fold(
         fold=fold,
         eligible=eligible,
         y_all=y_all,
@@ -334,9 +329,9 @@ def _predict_fold(
         encoder_info=encoder_info,
     )
     return (
-        {"M0": m3_res.anchor_pred, "M3": m3_res.pred},
-        m3_res.seed_pred_cols,
-        m3_res.seed_diags,
+        {"anchor": net_res.anchor_pred, "net": net_res.pred},
+        net_res.seed_pred_cols,
+        net_res.seed_diags,
     )
 
 
@@ -408,7 +403,7 @@ def run_rolling_walk_forward(
     dates = eligible.get_column("session_date").to_list()
     all_folds, dev_meta, lock_meta = _rolling_fold_plan(dates, cfg)
     y_all = eligible.get_column("y_rv").to_numpy().astype(np.float64)
-    x_mkt = feature_matrix(eligible, "M0")
+    x_mkt = feature_matrix(eligible)
     cache_root = default_gold_layout(cfg.entity_id).paths(root)["cache_dir"]
     encoder_cache: dict[int, tuple[TextEncoder, TextEmbeddingCache]] = {}
     encoder_info: dict[str, Any] = {"kind": cfg.text_encoder, "loaded": {}}

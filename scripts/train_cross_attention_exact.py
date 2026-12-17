@@ -1,7 +1,7 @@
 """Train the exact final cross-attention model (AnchoredNewsVolatilityNet).
 
 This is a dedicated final-model experiment: only the big cross-attention model
-over M0 (8 price/VIX/calendar) features + ChronoBERT headline tokens is fitted,
+over 8 market (price/VIX/calendar) features + ChronoBERT headline tokens is fitted,
 separately per rolling fold and seed with rich training, prediction and
 attention diagnostics.
 """
@@ -23,7 +23,7 @@ from vol_eval.config import RunConfig
 from vol_eval.folds import analysis_eligible_panel, build_rolling_folds
 from vol_eval.losses import patton_qlike
 from vol_eval.walk_forward_oof import feature_matrix
-from vol_features.panel_schema import M0_FEATURES
+from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.anchored import (
     AnchoredNewsVolatilityNet,
     NeuralVolConfig,
@@ -271,7 +271,7 @@ def main():
     elig = analysis_eligible_panel(panel, data_start=cfg.data_start)
     y_all = elig["y_rv"].to_numpy().astype(np.float64)
     dates = elig["session_date"].to_list()
-    x_all = feature_matrix(elig, "M0")
+    x_all = feature_matrix(elig)
     dev_folds, _ = build_rolling_folds(
         dates, cfg, split="dev", start_date=cfg.dev_start, end_date=cfg.dev_end, starting_fold_id=0
     )
@@ -324,7 +324,7 @@ def main():
         x_win = x_all[fold.window_start : fold.window_end]
         y_win = y_all[fold.window_start : fold.window_end]
         ncfg = NeuralVolConfig(
-            n_market_features=len(M0_FEATURES), d_text_in=enc.embedding_dim, **MODEL_CFG
+            n_market_features=len(MARKET_FEATURES), d_text_in=enc.embedding_dim, **MODEL_CFG
         )
         data = prepare_training_data(
             x_win,
@@ -552,14 +552,14 @@ def main():
                     "max_headlines": cfg.max_headlines,
                     "text_window": "docs_recent64",
                     "text_window_file": args.windows_file,
-                    "feature_set": list(M0_FEATURES),
+                    "feature_set": list(MARKET_FEATURES),
                 },
                 "param_count": int(
                     sum(
                         p.numel()
                         for p in AnchoredNewsVolatilityNet(
                             NeuralVolConfig(
-                                n_market_features=len(M0_FEATURES), d_text_in=768, **MODEL_CFG
+                                n_market_features=len(MARKET_FEATURES), d_text_in=768, **MODEL_CFG
                             )
                         ).parameters()
                     )

@@ -15,8 +15,8 @@ from vol_core.values import coerce_finite_float
 from vol_eval.audits.common import numeric_float_array, safe_int, string_list
 from vol_eval.audits.post_model_payload import audit_split_structure
 from vol_eval.audits.post_model_stats import audit_split_statistics
-from vol_eval.ladder import VERDICT_TO_RUNG, verdict_from_conditions
 from vol_eval.losses import patton_qlike
+from vol_eval.promotion import KEEP_VERDICT, PROMOTE_VERDICT, verdict_from_conditions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -251,11 +251,11 @@ def _audit_training_presence(
             "final_model_no_training_diagnostics",
             "final cross-attention model has no seed training diagnostics recorded",
         )
-    if oof.height > 0 and "pred_M3" not in oof.columns:
+    if oof.height > 0 and "pred_net" not in oof.columns:
         add_issue(
             issues,
             "final_model_oof_missing",
-            "final cross-attention model is missing pred_M3 in OOF",
+            "final cross-attention model is missing pred_net in OOF",
         )
     if fold_records is not None:
         _audit_fold_seed_coverage(fold_records, summary_map, issues)
@@ -296,7 +296,6 @@ def _audit_promoted_verdict(
     lock_payload: Mapping[str, Any],
     issues: list[AuditIssue],
 ) -> None:
-    rung = VERDICT_TO_RUNG[verdict_value]
     if not (dev_payload.get("ok") is True and lock_payload.get("ok") is True):
         add_issue(
             issues,
@@ -304,11 +303,11 @@ def _audit_promoted_verdict(
             f"verdict {verdict_value} emitted while dev or lockbox evaluation is unavailable",
         )
     for split_name, ev in (("dev", dev_payload), ("lockbox", lock_payload)):
-        if _conditions(ev).get(rung) is not True:
+        if _conditions(ev).get("net") is not True:
             add_issue(
                 issues,
                 f"verdict_inconsistent_{split_name}",
-                f"verdict {verdict_value} but {split_name} condition for {rung} is false",
+                f"verdict {verdict_value} but {split_name} net promotion condition is false",
             )
 
 
@@ -320,8 +319,8 @@ def audit_verdict_coherence(
 ) -> list[AuditIssue]:
     """Return verdict-consistency issues without mutating ``issues``.
 
-    ``issues`` is read-only context used to detect an already-flagged M3
-    to-anchor collapse.  Returned ordering matches the historic aggregation
+    ``issues`` is read-only context used to detect an already-flagged
+    net-to-anchor collapse.  Returned ordering matches the historic aggregation
     order (direct consistency checks first, then promoted-verdict checks) so
     deterministic audit payloads remain stable.
     """
@@ -329,7 +328,7 @@ def audit_verdict_coherence(
         return [issue("invalid_verdict_payload", "error", 1, "verdict payload is not an object")]
     verdict_map = cast("Mapping[str, Any]", verdict)
     verdict_value = cast("object", verdict_map.get("verdict", ""))
-    allowed = {*VERDICT_TO_RUNG, "KEEP_M0_PRICE_ONLY"}
+    allowed = {PROMOTE_VERDICT, KEEP_VERDICT}
     if not isinstance(verdict_value, str) or verdict_value not in allowed:
         return [
             issue("invalid_verdict_value", "error", 1, f"Unknown verdict value: {verdict_value!r}")
@@ -363,7 +362,7 @@ def audit_verdict_coherence(
                 f"verdict_{key}_mismatch",
                 f"verdict {key} disagrees with evaluation payload",
             )
-    if verdict_value in VERDICT_TO_RUNG:
+    if verdict_value == PROMOTE_VERDICT:
         for key in ("dev_conditions", "lockbox_conditions", "dev_checks", "lockbox_checks"):
             if key not in verdict_map:
                 add_issue(
@@ -376,16 +375,16 @@ def audit_verdict_coherence(
             f"verdict {verdict_value} disagrees with deterministic condition "
             f"outcome {expected_verdict}",
         )
-    if verdict_value == "SHIP_M3_NEURAL" and any(
-        "m3_collapsed_to_" in item.code for item in issues
+    if verdict_value == PROMOTE_VERDICT and any(
+        "net_collapsed_to_" in item.code for item in issues
     ):
         add_issue(
             direct,
-            "shipped_m3_collapsed_to_anchor",
-            "SHIP_M3 emitted while M3 OOF is identical to its M0 anchor",
+            "promoted_net_collapsed_to_anchor",
+            "PROMOTE_NET emitted while net OOF is identical to the anchor",
         )
     promoted: list[AuditIssue] = []
-    if verdict_value in VERDICT_TO_RUNG:
+    if verdict_value == PROMOTE_VERDICT:
         _audit_promoted_verdict(verdict_value, dev_payload, lock_payload, promoted)
     return [*direct, *promoted]
 

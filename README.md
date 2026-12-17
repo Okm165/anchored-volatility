@@ -47,7 +47,8 @@ session `t` using only information available at **09:25:00 America/New_York**:
 
 The target is `y_rv = RV_t`, the upcoming regular-session realized variance after
 the cutoff. Incomplete and half-day sessions are excluded from targets and model
-eligibility. The fold-local convex GLM anchor provides the `M0` baseline.
+eligibility. The fold-local convex GLM provides the `anchor` baseline; the full model is
+reported as `net`.
 
 ## Final model — `AnchoredNewsVolatilityNet`
 
@@ -57,7 +58,7 @@ Implementation:
 The architecture and training contract are pinned by
 [`tests/test_context_alignment.py`](tests/test_context_alignment.py).
 
-- **Market path:** 8 `M0_FEATURES` (`ln_c_f`, `ln_c_s`, `ln_j_f`, `z_f`, `z_s`,
+- **Market path:** 8 `MARKET_FEATURES` (`ln_c_f`, `ln_c_s`, `ln_j_f`, `z_f`, `z_s`,
   `ln_vix_var`, `vix_term_slope`, `ln_gap_days`) -> fold-local Winsor
   `(0.5%, 99.5%)` + z-score -> PLR `(8 features × 16 frequencies × 8 dims -> 64)`
   -> `Linear(64->64) -> RMSNorm(64) -> SiLU` -> 64-d `market_state` query.

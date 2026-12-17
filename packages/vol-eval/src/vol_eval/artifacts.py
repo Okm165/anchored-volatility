@@ -225,11 +225,11 @@ def _run_split_evaluations(walk: WalkForwardResult, cfg: RunConfig) -> _SplitEva
     dev_eval = evaluate_oof_split(dev_oof, cfg)
     lockbox_eval = evaluate_oof_split(lock_oof, cfg)
     verdict = compute_verdict(dev_eval, lockbox_eval)
-    m3_seeds = tuple(cfg.seeds)
+    net_seeds = tuple(cfg.seeds)
     training_audit = audit_training_diagnostics(
         walk.seed_diagnostics,
-        expected_seeds_per_fold=len(m3_seeds),
-        expected_seeds=m3_seeds,
+        expected_seeds_per_fold=len(net_seeds),
+        expected_seeds=net_seeds,
         expected_fold_ids=[r["fold_id"] for r in walk.fold_records],
     )
     post_model_audit = audit_oof_post_model(

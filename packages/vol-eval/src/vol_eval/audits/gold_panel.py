@@ -101,7 +101,7 @@ def _stats(
         "zero_news_fraction": zero_news_frac,
         "max_tier1_dt_hours": max_dt,
         "min_tier1_dt_hours": min_dt,
-        "max_abs_m0_feature_corr": max_corr,
+        "max_abs_market_feature_corr": max_corr,
         "feature_correlations": corr_rows,
         "target_stats": y_stats,
         "n_errors": sum(1 for i in issues if i.severity == "error"),

@@ -150,9 +150,9 @@ def _audit_split_seed_ensemble(
         if arr is None:
             emit(
                 issues,
-                f"{split_name}_m3_seed_non_numeric",
+                f"{split_name}_net_seed_non_numeric",
                 sub.height,
-                f"{split_name} per-seed M3 column {col!r} is not numeric",
+                f"{split_name} per-seed net column {col!r} is not numeric",
             )
             return issues
         seed_matrix.append(arr)
@@ -161,53 +161,54 @@ def _audit_split_seed_ensemble(
     if bad:
         emit(
             issues,
-            f"{split_name}_m3_seed_nonfinite",
+            f"{split_name}_net_seed_nonfinite",
             bad,
-            f"{split_name} per-seed M3 predictions contain non-finite/non-positive values",
+            f"{split_name} per-seed net predictions contain non-finite/non-positive values",
         )
         return issues
     mean_seeds = np.mean(all_seeds, axis=0)
-    pred_m3 = _numeric_array(sub, "pred_M3") if "pred_M3" in sub.columns else None
+    pred_net = _numeric_array(sub, "pred_net") if "pred_net" in sub.columns else None
     if (
-        pred_m3 is not None
-        and np.all(np.isfinite(pred_m3))
-        and not np.allclose(mean_seeds, pred_m3, rtol=1e-09, atol=1e-12)
+        pred_net is not None
+        and np.all(np.isfinite(pred_net))
+        and not np.allclose(mean_seeds, pred_net, rtol=1e-09, atol=1e-12)
     ):
-        max_rel = float(np.max(np.abs(mean_seeds - pred_m3) / np.maximum(np.abs(pred_m3), 1e-300)))
+        rel_diff = np.abs(mean_seeds - pred_net) / np.maximum(np.abs(pred_net), 1e-300)
+        max_rel = float(np.max(rel_diff))
         add_issue(
             issues,
-            f"{split_name}_m3_seed_ensemble_mismatch",
-            f"{split_name} pred_M3 does not equal variance-space mean of "
-            f"m3_seed_* columns (max rel diff {max_rel:.3e})",
+            f"{split_name}_net_seed_ensemble_mismatch",
+            f"{split_name} pred_net does not equal variance-space mean of "
+            f"net_seed_* columns (max rel diff {max_rel:.3e})",
         )
     return issues
 
 
-def audit_m3_seed_columns(
+def audit_net_seed_columns(
     oof: pl.DataFrame, expected_seeds: Sequence[int] | None = None
 ) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
-    if not (oof.height > 0 and "pred_M3" in oof.columns):
+    if not (oof.height > 0 and "pred_net" in oof.columns):
         return issues
-    seed_cols = sorted(c for c in oof.columns if c.startswith("m3_seed_"))
+    seed_cols = sorted(c for c in oof.columns if c.startswith("net_seed_"))
     if not seed_cols:
         return [
             issue(
-                "m3_seed_columns_missing",
+                "net_seed_columns_missing",
                 "error",
                 1,
-                "final cross-attention model OOF contains no per-seed m3_seed_* columns",
+                "final cross-attention model OOF contains no per-seed net_seed_* columns",
             )
         ]
     if expected_seeds is not None:
-        expected_cols = {f"m3_seed_{s}" for s in expected_seeds}
+        expected_cols = {f"net_seed_{s}" for s in expected_seeds}
         missing = sorted(expected_cols - set(seed_cols))
         extra = sorted(set(seed_cols) - expected_cols)
         emit(
             issues,
-            "m3_seed_columns_mismatch",
+            "net_seed_columns_mismatch",
             len(missing) + len(extra),
-            f"M3 per-seed columns do not match configured seeds: missing={missing}, extra={extra}",
+            f"net per-seed columns do not match configured seeds: missing={missing}, extra={extra}",
         )
     for split_name, sub in split_frames(oof).items():
         if sub.height > 0:
@@ -270,32 +271,30 @@ def audit_oof_input_features(oof: pl.DataFrame) -> list[AuditIssue]:
     return issues
 
 
-def audit_m3_collapse(oof: pl.DataFrame) -> list[AuditIssue]:
+def audit_net_collapse(oof: pl.DataFrame) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
     for split_name, sub in split_frames(oof).items():
-        if sub.height == 0 or "pred_M3" not in sub.columns:
+        if sub.height == 0 or "pred_net" not in sub.columns:
             continue
-        m3 = _numeric_array(sub, "pred_M3")
-        if m3 is None or not np.all(np.isfinite(m3)):
+        net = _numeric_array(sub, "pred_net")
+        if net is None or not np.all(np.isfinite(net)):
             continue
-        anchor_col = "pred_M0"
+        anchor_col = "pred_anchor"
         if anchor_col not in sub.columns:
             continue
         anchor = _numeric_array(sub, anchor_col)
         if anchor is None or not np.all(np.isfinite(anchor)):
             continue
-        rel = _max_rel_diff(m3, anchor)
+        rel = _max_rel_diff(net, anchor)
         if rel >= 1e-06:
             continue
         code = (
-            "m3_collapsed_to_m0_anchor"
-            if split_name == "dev"
-            else "lockbox_m3_collapsed_to_m0_anchor"
+            "net_collapsed_to_anchor" if split_name == "dev" else "lockbox_net_collapsed_to_anchor"
         )
         add_issue(
             issues,
             code,
-            f"{split_name} M3 OOF predictions are identical to the M0 anchor "
+            f"{split_name} net OOF predictions are identical to the anchor "
             f"(max rel diff {rel:.2e}); cross-attention branch contributed zero.",
             severity="info",
         )

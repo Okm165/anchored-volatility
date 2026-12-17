@@ -459,10 +459,10 @@ def _base_oof() -> pl.DataFrame:
             "test_year": [2024, 2024, 2025, 2025],
             "ckpt_year": [2023, 2023, 2024, 2024],
             "y_rv": [1.0e-4, 2.0e-4, 1.5e-4, 2.5e-4],
-            "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
-            "m3_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "m3_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+            "net_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "net_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
             "has_news": [1.0, 0.0, 1.0, 0.0],
             "vix_lag1": [15.0, 17.0, 20.0, 22.0],
             "n_news_bucket": [2, 0, 1, 0],
@@ -476,10 +476,10 @@ def _eval_payload(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
     dates = [str(d) for d in sub.get_column("session_date").to_list()]
     y = sub.get_column("y_rv").to_numpy().astype(float)
     qlike: dict[str, float] = {}
-    for model in ("M0", "M3"):
+    for model in ("anchor", "net"):
         p = sub.get_column(f"pred_{model}").to_numpy().astype(float)
         qlike[model] = float(np.mean(patton_qlike(y, p)))
-    models = ["M0", "M3"]
+    models = ["anchor", "net"]
     cal: dict[str, Any] = {"anomalies": [], "mean_ratio_y_over_h": 1.0}
     dm_hln = {
         pair: {
@@ -490,7 +490,7 @@ def _eval_payload(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
             "horizon": 1,
             "n": sub.height,
         }
-        for pair in ("M3_vs_M0",)
+        for pair in ("net_vs_anchor",)
     }
     return {
         "ok": True,
@@ -504,16 +504,16 @@ def _eval_payload(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
         "dm_alpha": 0.05,
         "dm_horizon": 1,
         "news_zero_fraction": 0.0,
-        "calm_m3_over_m0_ratio": 1.0,
+        "calm_net_over_anchor_ratio": 1.0,
         "checks": {
             "mcs_ok": True,
             "news_coverage_sufficient": True,
-            "m0_excluded_mcs": False,
-            "m3_in_mcs": True,
-            "m3_beats_m0": False,
-            "m3_calm_guardrail": True,
+            "anchor_excluded_mcs": False,
+            "net_in_mcs": True,
+            "net_beats_anchor": False,
+            "net_calm_guardrail": True,
         },
-        "conditions": {"M3": False, "keep_m0": True},
+        "conditions": {"net": False, "keep_anchor": True},
         "mcs": {
             "ok": True,
             "included": models,
@@ -542,7 +542,7 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
     ev_dev = _eval_payload(oof, "dev")
     ev_lock = _eval_payload(oof, "lockbox")
     training = _base_training_audit()
-    verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
+    verdict = {"verdict": "KEEP_ANCHOR"}
     clean = audit_oof_post_model(
         oof,
         ev_dev,
@@ -559,7 +559,7 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
     res_n = audit_oof_post_model(oof, bad_n, ev_lock, training, verdict)
     assert any(i["code"] == "dev_eval_n_mismatch" for i in res_n["issues"])
 
-    bad_q = {**ev_dev, "qlike": {**ev_dev["qlike"], "M0": ev_dev["qlike"]["M0"] + 0.2}}
+    bad_q = {**ev_dev, "qlike": {**ev_dev["qlike"], "anchor": ev_dev["qlike"]["anchor"] + 0.2}}
     res_q = audit_oof_post_model(oof, bad_q, ev_lock, training, verdict)
     assert any(i["code"] == "dev_eval_qlike_mismatch" for i in res_q["issues"])
 
@@ -577,7 +577,7 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
     assert any(i["code"] == "invalid_verdict_value" for i in bad_val["issues"])
     assert bad_val["passed"] is False
 
-    promoted_conditions = {"M3": True, "keep_m0": False}
+    promoted_conditions = {"net": True, "keep_anchor": False}
     ev_promoted_dev = {**ev_dev, "conditions": promoted_conditions}
     ev_promoted_lock = {**ev_lock, "conditions": promoted_conditions}
     res_keep = audit_oof_post_model(oof, ev_promoted_dev, ev_promoted_lock, training, verdict)
@@ -589,7 +589,7 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
         ev_promoted_dev,
         {"ok": False},
         training,
-        {"verdict": "SHIP_M3_NEURAL"},
+        {"verdict": "PROMOTE_NET"},
     )
     assert any(
         i["code"] == "verdict_without_both_splits" for i in res_missing_split_verdict["issues"]
@@ -603,21 +603,21 @@ def test_audit_verdict_coherence_is_pure_and_preserves_issue_order() -> None:
     from vol_core.audit import issue
     from vol_eval.audits.post_model_eval import audit_verdict_coherence
 
-    prior = [issue("m3_collapsed_to_m0_anchor", "info", 1, "collapse")]
+    prior = [issue("net_collapsed_to_anchor", "info", 1, "collapse")]
     snapshot = list(prior)
     dev: dict[str, Any] = {
         "ok": True,
-        "conditions": {"M3": False, "keep_m0": True},
+        "conditions": {"net": False, "keep_anchor": True},
         "checks": {},
     }
     lock: dict[str, Any] = {"ok": False, "conditions": {}, "checks": {}}
-    out = audit_verdict_coherence({"verdict": "SHIP_M3_NEURAL"}, dev, lock, prior)
+    out = audit_verdict_coherence({"verdict": "PROMOTE_NET"}, dev, lock, prior)
     assert prior == snapshot
     codes = [i.code for i in out]
     assert codes.index("verdict_inconsistent_with_conditions") < codes.index(
         "verdict_inconsistent_dev"
     )
-    assert "shipped_m3_collapsed_to_anchor" in codes
+    assert "promoted_net_collapsed_to_anchor" in codes
     assert "verdict_without_both_splits" in codes
     assert "verdict_inconsistent_lockbox" in codes
     assert audit_verdict_coherence(cast("Any", None), dev, lock, prior) == [
@@ -626,12 +626,12 @@ def test_audit_verdict_coherence_is_pure_and_preserves_issue_order() -> None:
     assert prior == snapshot
 
 
-def test_post_model_audit_oof_inputs_m3_disabled_and_malformed_payloads() -> None:
+def test_post_model_audit_oof_inputs_net_disabled_and_malformed_payloads() -> None:
     oof = _base_oof()
     ev_dev = _eval_payload(oof, "dev")
     ev_lock = _eval_payload(oof, "lockbox")
     training = _base_training_audit()
-    verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
+    verdict = {"verdict": "KEEP_ANCHOR"}
 
     mut_cases: list[tuple[str, Any, str]] = [
         ("has_news", float("nan"), "dev_oof_has_news_invalid"),
@@ -750,34 +750,34 @@ def test_fold_isolation_rejects_empty_test_years_and_duplicate_fold_ids() -> Non
     assert any("duplicate fold_id" in issue for issue in dup["issues"])
 
 
-def test_evaluate_oof_split_guards_malformed_m3_and_has_news() -> None:
+def test_evaluate_oof_split_guards_malformed_net_and_has_news() -> None:
     n = 20
     base = pl.DataFrame(
         {
             "session_date": [dt.date(2024, 1, 2) + dt.timedelta(days=i) for i in range(n)],
             "y_rv": [1e-4 * (1.0 + 0.05 * i) for i in range(n)],
-            "pred_M0": [1.5e-4] * n,
-            "pred_M3": [1.13e-4] * n,
+            "pred_anchor": [1.5e-4] * n,
+            "pred_net": [1.13e-4] * n,
             "vix_lag1": [15.0 + i for i in range(n)],
             "has_news": [1.0] * n,
         }
     )
     cfg = RunConfig(mcs_reps=10)
-    m3_str = base.with_columns(pl.lit("bad").alias("pred_M3"))
-    with pytest.raises(ValueError, match="pred_M3"):
-        evaluate_oof_split(m3_str, cfg)
+    net_str = base.with_columns(pl.lit("bad").alias("pred_net"))
+    with pytest.raises(ValueError, match="pred_net"):
+        evaluate_oof_split(net_str, cfg)
 
     has_nan = base.with_columns(pl.lit(float("nan")).alias("has_news"))
     ev_nan = evaluate_oof_split(has_nan, cfg)
     assert ev_nan["ok"] is True
     assert math.isnan(ev_nan["news_zero_fraction"])
     assert ev_nan["checks"]["news_coverage_sufficient"] is False
-    assert ev_nan["conditions"]["keep_m0"] is True
+    assert ev_nan["conditions"]["keep_anchor"] is True
 
     with pytest.raises(ValueError, match="y_rv"):
         evaluate_oof_split(base.with_columns(pl.lit("bad").alias("y_rv")), cfg)
-    with pytest.raises(ValueError, match="pred_M0"):
-        evaluate_oof_split(base.with_columns(pl.lit("bad").alias("pred_M0")), cfg)
+    with pytest.raises(ValueError, match="pred_anchor"):
+        evaluate_oof_split(base.with_columns(pl.lit("bad").alias("pred_anchor")), cfg)
 
 
 def test_cross_attention_diagnostics_gate_and_nested_consistency() -> None:
@@ -835,7 +835,7 @@ def test_post_model_audit_fold_news_support() -> None:
         _eval_payload(oof, "dev"),
         _eval_payload(oof, "lockbox"),
         _base_training_audit(),
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
         fold_records=records,
     )
     codes = {i["code"] for i in audit["issues"]}
@@ -849,7 +849,7 @@ def test_post_model_audit_fold_news_support() -> None:
         _eval_payload(oof, "dev"),
         _eval_payload(oof, "lockbox"),
         _base_training_audit(),
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
         fold_records=bad_records,
     )
     assert "dev_invalid_fold_news_fraction" in {i["code"] for i in bad["issues"]}

@@ -182,10 +182,10 @@ def _audit_oof() -> pl.DataFrame:
             "test_year": [2024, 2024, 2025, 2025],
             "ckpt_year": [2023, 2023, 2024, 2024],
             "y_rv": [1.0e-4, 2.0e-4, 1.5e-4, 2.5e-4],
-            "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
-            "m3_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "m3_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+            "net_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "net_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
             "has_news": [1.0, 0.0, 1.0, 0.0],
             "vix_lag1": [15.0, 17.0, 20.0, 22.0],
             "n_news_bucket": [2, 0, 1, 0],
@@ -199,10 +199,10 @@ def _split_eval(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
     dates = [str(d) for d in sub.get_column("session_date").to_list()]
     y = sub.get_column("y_rv").to_numpy().astype(float)
     qlike: dict[str, float] = {}
-    for model in ("M0", "M3"):
+    for model in ("anchor", "net"):
         p = sub.get_column(f"pred_{model}").to_numpy().astype(float)
         qlike[model] = float(np.mean(patton_qlike(y, p)))
-    models = ["M0", "M3"]
+    models = ["anchor", "net"]
     cal: dict[str, Any] = {"anomalies": [], "mean_ratio_y_over_h": 1.0}
     dm_hln = {
         pair: {
@@ -213,7 +213,7 @@ def _split_eval(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
             "horizon": 1,
             "n": sub.height,
         }
-        for pair in ("M3_vs_M0",)
+        for pair in ("net_vs_anchor",)
     }
     return {
         "ok": True,
@@ -227,16 +227,16 @@ def _split_eval(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
         "dm_alpha": 0.05,
         "dm_horizon": 1,
         "news_zero_fraction": 0.0,
-        "calm_m3_over_m0_ratio": 1.0,
+        "calm_net_over_anchor_ratio": 1.0,
         "checks": {
             "mcs_ok": True,
             "news_coverage_sufficient": True,
-            "m0_excluded_mcs": False,
-            "m3_in_mcs": True,
-            "m3_beats_m0": False,
-            "m3_calm_guardrail": True,
+            "anchor_excluded_mcs": False,
+            "net_in_mcs": True,
+            "net_beats_anchor": False,
+            "net_calm_guardrail": True,
         },
-        "conditions": {"M3": False, "keep_m0": True},
+        "conditions": {"net": False, "keep_anchor": True},
         "mcs": {
             "ok": True,
             "included": models,
@@ -255,18 +255,18 @@ def _split_eval(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
 def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     for dev in (
         {"ok": True, "conditions": None},
-        {"ok": True, "conditions": {"M3": "false"}},
-        {"ok": "yes", "conditions": {"M3": True}},
+        {"ok": True, "conditions": {"net": "false"}},
+        {"ok": "yes", "conditions": {"net": True}},
         cast("Any", None),
     ):
         out = compute_verdict(cast("Any", dev), _split_eval(_audit_oof(), "lockbox"))
-        assert out["verdict"] == "KEEP_M0_PRICE_ONLY"
+        assert out["verdict"] == "KEEP_ANCHOR"
 
     oof = _audit_oof()
     ev_dev = _split_eval(oof, "dev")
     ev_lock = _split_eval(oof, "lockbox")
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
-    verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
+    verdict = {"verdict": "KEEP_ANCHOR"}
     clean = audit_oof_post_model(oof, ev_dev, ev_lock, training, verdict, expected_seeds=(11, 22))
     assert clean["passed"] is True, clean["issues"]
 
@@ -280,25 +280,25 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
 
     nonbool_checks = {
         **ev_dev,
-        "checks": {**ev_dev["checks"], "m3_in_mcs": "yes"},
+        "checks": {**ev_dev["checks"], "net_in_mcs": "yes"},
     }
     cases.append(("nonbool_checks", nonbool_checks, "dev_checks_missing_or_invalid"))
 
     bad_conditions = {
         **ev_dev,
-        "conditions": {"M3": "false", "keep_m0": True},
+        "conditions": {"net": "false", "keep_anchor": True},
     }
     cases.append(("bad_conditions", bad_conditions, "dev_conditions_missing_or_invalid"))
 
     keep_mismatch = {
         **ev_dev,
-        "conditions": {"M3": False, "keep_m0": False},
+        "conditions": {"net": False, "keep_anchor": False},
     }
-    cases.append(("keep_mismatch", keep_mismatch, "dev_conditions_keep_m0_inconsistent"))
+    cases.append(("keep_mismatch", keep_mismatch, "dev_conditions_keep_anchor_inconsistent"))
 
     promoted_without_checks = {
         **ev_dev,
-        "conditions": {"M3": True, "keep_m0": False},
+        "conditions": {"net": True, "keep_anchor": False},
     }
     cases.append(
         (
@@ -313,16 +313,16 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
 
     bad_mcs_p = {
         **ev_dev,
-        "mcs": {**ev_dev["mcs"], "pvalues": {"M0": 1.0, "M3": 1.5}},
+        "mcs": {**ev_dev["mcs"], "pvalues": {"anchor": 1.0, "net": 1.5}},
     }
     cases.append(("bad_mcs_p", bad_mcs_p, "dev_mcs_payload_invalid"))
 
-    bad_mcs_inc = {**ev_dev, "mcs": {**ev_dev["mcs"], "included": "M0"}}
+    bad_mcs_inc = {**ev_dev, "mcs": {**ev_dev["mcs"], "included": "anchor"}}
     cases.append(("bad_mcs_inc", bad_mcs_inc, "dev_mcs_payload_invalid"))
 
     mcs_membership_mismatch = {
         **ev_dev,
-        "mcs": {**ev_dev["mcs"], "included": ["M0"], "excluded": ["M3"]},
+        "mcs": {**ev_dev["mcs"], "included": ["anchor"], "excluded": ["net"]},
     }
     cases.append(
         (
@@ -335,7 +335,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     dm_all_sig = {
         **ev_dev,
         "dm_hln": {
-            "M3_vs_M0": {"ok": True, "mean_loss_diff": -0.1, "p_value": 0.01},
+            "net_vs_anchor": {"ok": True, "mean_loss_diff": -0.1, "p_value": 0.01},
         },
     }
     cases.append(("dm_mismatch", dm_all_sig, "dev_checks_dm_mismatch"))
@@ -358,7 +358,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
         **ev_dev,
         "dm_hln": {
             **ev_dev["dm_hln"],
-            "M3_vs_M0": {**ev_dev["dm_hln"]["M3_vs_M0"], "ok": False},
+            "net_vs_anchor": {**ev_dev["dm_hln"]["net_vs_anchor"], "ok": False},
         },
     }
     cases.append(("dm_pair_failed", dm_failed, "dev_dm_pairs_failed"))
@@ -367,7 +367,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
         **ev_dev,
         "dm_hln": {
             **ev_dev["dm_hln"],
-            "M3_vs_M0": {**ev_dev["dm_hln"]["M3_vs_M0"], "horizon": 2},
+            "net_vs_anchor": {**ev_dev["dm_hln"]["net_vs_anchor"], "horizon": 2},
         },
     }
     cases.append(("dm_pair_bad_horizon", dm_bad_horizon, "dev_dm_pairs_failed"))
@@ -380,7 +380,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
 
     calm_mismatch = {
         **ev_dev,
-        "checks": {**ev_dev["checks"], "m3_calm_guardrail": False},
+        "checks": {**ev_dev["checks"], "net_calm_guardrail": False},
     }
     cases.append(("calm_guardrail_mismatch", calm_mismatch, "dev_checks_calm_guardrail_mismatch"))
 
@@ -399,8 +399,8 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     bad_pred_oof = oof.with_columns(
         pl.when(pl.col("split") == "dev")
         .then(pl.lit(None, dtype=pl.Float64))
-        .otherwise(pl.col("pred_M0"))
-        .alias("pred_M0")
+        .otherwise(pl.col("pred_anchor"))
+        .alias("pred_anchor")
     )
     res_q = audit_oof_post_model(bad_pred_oof, ev_dev, ev_lock, training, verdict)
     assert "dev_eval_qlike_oof_predictions_invalid" in {i["code"] for i in res_q["issues"]}
@@ -475,17 +475,17 @@ def test_evaluate_oof_split_rejects_malformed_seed_columns() -> None:
         {
             "session_date": [dt.date(2024, 1, 2) + dt.timedelta(days=i) for i in range(n)],
             "y_rv": [1e-4 * (1.0 + 0.05 * i) for i in range(n)],
-            "pred_M0": [1.5e-4] * n,
-            "pred_M3": [1.13e-4] * n,
+            "pred_anchor": [1.5e-4] * n,
+            "pred_net": [1.13e-4] * n,
             "vix_lag1": [15.0 + i for i in range(n)],
             "has_news": [1.0] * n,
         }
     )
     cfg = RunConfig(mcs_reps=10)
-    bad_str = base.with_columns(pl.lit("bad").alias("m3_seed_11"))
-    with pytest.raises(ValueError, match="m3_seed_11"):
+    bad_str = base.with_columns(pl.lit("bad").alias("net_seed_11"))
+    with pytest.raises(ValueError, match="net_seed_11"):
         evaluate_oof_split(bad_str, cfg)
-    bad_nan = base.with_columns(pl.lit(float("nan")).alias("m3_seed_11"))
+    bad_nan = base.with_columns(pl.lit(float("nan")).alias("net_seed_11"))
     with pytest.raises(ValueError, match="non-finite"):
         evaluate_oof_split(bad_nan, cfg)
 

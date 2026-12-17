@@ -13,9 +13,9 @@ DEFAULT_FAST_HALF_LIFE: Final[float] = 3.0
 DEFAULT_SLOW_HALF_LIFE: Final[float] = 22.0
 DEFAULT_NEWS_WINDOW_HOURS: Final[float] = 24.0
 
-# The 8 market features consumed by the final cross-attention model and its
+# The 8 market features consumed by the final cross-attention net and its
 # internal convex QLIKE Gamma-GLM skip anchor.
-M0_FEATURES: Final[tuple[str, ...]] = (
+MARKET_FEATURES: Final[tuple[str, ...]] = (
     "ln_c_f",
     "ln_c_s",
     "ln_j_f",
@@ -25,11 +25,6 @@ M0_FEATURES: Final[tuple[str, ...]] = (
     "vix_term_slope",
     "ln_gap_days",
 )
-M3_FEATURES: Final[tuple[str, ...]] = M0_FEATURES
-MODEL_FEATURES: Final[dict[str, tuple[str, ...]]] = {
-    "M0": M0_FEATURES,
-    "M3": M3_FEATURES,
-}
 
 PANEL_SCHEMA: Final[dict[str, Any]] = {
     "session_date": pl.Date,
@@ -149,13 +144,6 @@ _REQUIRED_NEWS_COLUMNS: Final[set[str]] = {
     "headline",
     "summary",
 }
-
-
-def feature_columns(model_id: str) -> tuple[str, ...]:
-    try:
-        return MODEL_FEATURES[model_id]
-    except KeyError as exc:
-        raise ValueError(f"Unknown model id: {model_id!r}") from exc
 
 
 class NewsFeatures(TypedDict):

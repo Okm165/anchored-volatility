@@ -11,7 +11,7 @@ from vol_core.validation import is_strict_int
 from vol_core.values import coerce_finite_float
 
 from vol_eval.audits.common import strict_string_list, string_list
-from vol_eval.ladder import DM_CHECK_KEYS
+from vol_eval.promotion import DM_CHECK_KEYS
 
 if TYPE_CHECKING:
     from vol_core.audit import AuditIssue
@@ -118,8 +118,8 @@ def _audit_mcs_payload(
     included_set = set(included)
     expected_membership = {
         "mcs_ok": True,
-        "m0_excluded_mcs": "M0" not in included_set,
-        "m3_in_mcs": "M3" in included_set,
+        "anchor_excluded_mcs": "anchor" not in included_set,
+        "net_in_mcs": "net" in included_set,
     }
     mismatched = [
         key for key, expected in expected_membership.items() if view.checks.get(key) is not expected
@@ -289,15 +289,15 @@ def _audit_warnings(split_name: str, ev: Mapping[str, Any], issues: list[AuditIs
         )
     else:
         qlike_map = cast("Mapping[str, Any]", qlike)
-        if all(k in qlike_map for k in ("M3", "M0")):
-            q3 = coerce_finite_float(qlike_map["M3"])
-            q0 = coerce_finite_float(qlike_map["M0"])
+        if all(k in qlike_map for k in ("net", "anchor")):
+            q3 = coerce_finite_float(qlike_map["net"])
+            q0 = coerce_finite_float(qlike_map["anchor"])
             if q3 is not None and q0 is not None and q3 > q0 * 1.05 and q3 - q0 > 0.0001:
                 emit(
                     issues,
-                    f"{split_name}_m3_worse_than_m0_anchor",
+                    f"{split_name}_net_worse_than_anchor",
                     1,
-                    f"M3 QLIKE {q3:.5f} is >5% worse than M0 anchor {q0:.5f}",
+                    f"net QLIKE {q3:.5f} is >5% worse than the anchor {q0:.5f}",
                     severity="warning",
                 )
     nz = coerce_finite_float(ev.get("news_zero_fraction"))
@@ -306,7 +306,7 @@ def _audit_warnings(split_name: str, ev: Mapping[str, Any], issues: list[AuditIs
             issues,
             f"{split_name}_news_coverage_insufficient",
             1,
-            f"{nz:.1%} of {split_name} OOF sessions have has_news=0; M3-vs-M0 comparisons may "
+            f"{nz:.1%} of {split_name} OOF sessions have has_news=0; net-vs-anchor comparisons may "
             "be statistically underpowered because historical news coverage does not "
             "span the split",
             severity="warning",

@@ -5,8 +5,8 @@
 Only the final `AnchoredNewsVolatilityNet` cross-attention model was trained:
 **39 folds × 5 seeds = 195 fits** (`112,574` parameters/seed, `562,870`/fold),
 with the literal most-recent-64 causal 24h text window (strict
-`created_at_utc < tau_t`) and 8 `M0` market features. Its fold-local convex GLM
-anchor is the only baseline fitted; no separate ladder models were trained.
+`created_at_utc < tau_t`) and 8 market features. Its fold-local convex GLM
+anchor is the only baseline; no other model variants were trained.
 
 The implementation follows the final model contract: plain float32
 `nn.Linear` anchor, float32 forward pass, float64 QLIKE loss and variance-space

@@ -1,4 +1,4 @@
-"""Post-training audit for M3 cross-attention diagnostics and seed variance."""
+"""Post-training audit for cross-attention net diagnostics and seed variance."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def audit_training_diagnostics(
                         "missing_training_diagnostics",
                         "error",
                         1,
-                        "M3 seed diagnostics are required but the diagnostics list is empty",
+                        "net seed diagnostics are required but the diagnostics list is empty",
                     ).to_dict()
                 ],
                 "summary": {},

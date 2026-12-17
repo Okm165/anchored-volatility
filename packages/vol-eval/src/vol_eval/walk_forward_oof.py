@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
-from vol_features.panel_schema import feature_columns
+from vol_features.panel_schema import MARKET_FEATURES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -15,11 +15,11 @@ if TYPE_CHECKING:
     from vol_eval.folds import FoldSpec
 
 
-def feature_matrix(panel: pl.DataFrame, model_id: str) -> np.ndarray:
-    cols = feature_columns(model_id)
-    arr = panel.select(list(cols)).to_numpy().astype(np.float64)
+def feature_matrix(panel: pl.DataFrame) -> np.ndarray:
+    """Return the float64 ``MARKET_FEATURES`` design matrix, rejecting non-finite values."""
+    arr = panel.select(list(MARKET_FEATURES)).to_numpy().astype(np.float64)
     if not np.all(np.isfinite(arr)):
-        raise ValueError(f"Non-finite features in matrix for {model_id}")
+        raise ValueError("Non-finite market features in design matrix")
     return arr
 
 
@@ -52,11 +52,11 @@ def oof_rows_for_fold(
             "z_f": float(vix_cols[local_i]["z_f"]),
             "has_news": float(vix_cols[local_i]["has_news"]),
             "n_news_bucket": int(vix_cols[local_i]["n_news_bucket"]),
-            "pred_M0": float(preds["M0"][local_i]),
-            "pred_M3": float(preds["M3"][local_i]),
+            "pred_anchor": float(preds["anchor"][local_i]),
+            "pred_net": float(preds["net"][local_i]),
         }
         for seed, ps in seed_pred_cols.items():
-            row[f"m3_seed_{seed}"] = float(ps[local_i])
+            row[f"net_seed_{seed}"] = float(ps[local_i])
         rows.append(row)
     return rows
 
@@ -107,9 +107,9 @@ def oof_schema(seeds: tuple[int, ...]) -> dict[str, Any]:
         "z_f": pl.Float64,
         "has_news": pl.Float64,
         "n_news_bucket": pl.Int64,
-        "pred_M0": pl.Float64,
-        "pred_M3": pl.Float64,
+        "pred_anchor": pl.Float64,
+        "pred_net": pl.Float64,
     }
     for seed in seeds:
-        schema[f"m3_seed_{seed}"] = pl.Float64
+        schema[f"net_seed_{seed}"] = pl.Float64
     return schema

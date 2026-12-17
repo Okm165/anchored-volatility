@@ -21,8 +21,8 @@ from vol_eval.audits.post_model_folds import (
 )
 from vol_eval.audits.post_model_oof import (
     audit_fold_news_support,
-    audit_m3_collapse,
-    audit_m3_seed_columns,
+    audit_net_collapse,
+    audit_net_seed_columns,
     audit_oof_input_features,
     audit_prediction_columns,
     audit_y_targets,
@@ -77,7 +77,7 @@ def audit_oof_post_model(
         issues.extend(audit_split_date_range(oof, split_name, period))
     issues.extend(audit_y_targets(oof))
     issues.extend(audit_prediction_columns(oof, eta_half_width))
-    issues.extend(audit_m3_seed_columns(oof, expected_seeds))
+    issues.extend(audit_net_seed_columns(oof, expected_seeds))
 
     dev_payload = _eval_payload(dev_eval, "dev", issues)
     lock_payload = _eval_payload(lockbox_eval, "lockbox", issues)
@@ -94,7 +94,7 @@ def audit_oof_post_model(
         )
         issues.extend(audit_oof_eval_consistency(oof, split_name, payload))
     issues.extend(audit_training_summary(oof, training_audit, fold_records=fold_records))
-    issues.extend(audit_m3_collapse(oof))
+    issues.extend(audit_net_collapse(oof))
     issues.extend(audit_verdict_coherence(verdict, dev_payload, lock_payload, issues))
     errors = [i for i in issues if i.severity == "error"]
     return {

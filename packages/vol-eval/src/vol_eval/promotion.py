@@ -13,19 +13,18 @@ if TYPE_CHECKING:
 CHECK_KEYS: Final[tuple[str, ...]] = (
     "mcs_ok",
     "news_coverage_sufficient",
-    "m0_excluded_mcs",
-    "m3_in_mcs",
-    "m3_beats_m0",
-    "m3_calm_guardrail",
+    "anchor_excluded_mcs",
+    "net_in_mcs",
+    "net_beats_anchor",
+    "net_calm_guardrail",
 )
 
-CONDITION_KEYS: Final[tuple[str, ...]] = ("M3", "keep_m0")
+CONDITION_KEYS: Final[tuple[str, ...]] = ("net", "keep_anchor")
 
-DM_CHECK_KEYS: Final[tuple[tuple[str, str], ...]] = (("M3_vs_M0", "m3_beats_m0"),)
+DM_CHECK_KEYS: Final[tuple[tuple[str, str], ...]] = (("net_vs_anchor", "net_beats_anchor"),)
 
-RUNG_VERDICTS: Final[tuple[tuple[str, Verdict], ...]] = (("M3", "SHIP_M3_NEURAL"),)
-
-VERDICT_TO_RUNG: Final[dict[str, str]] = {verdict: rung for rung, verdict in RUNG_VERDICTS}
+PROMOTE_VERDICT: Final[Verdict] = "PROMOTE_NET"
+KEEP_VERDICT: Final[Verdict] = "KEEP_ANCHOR"
 
 
 def sig_beats(dm: object, alpha: float) -> bool:
@@ -52,13 +51,13 @@ def conditions_from_checks(checks: Mapping[str, Any]) -> dict[str, bool]:
     def flag(name: str) -> bool:
         return checks.get(name) is True
 
-    cond_m3 = (
-        flag("m0_excluded_mcs")
-        and flag("m3_in_mcs")
-        and flag("m3_beats_m0")
-        and flag("m3_calm_guardrail")
+    cond_net = (
+        flag("anchor_excluded_mcs")
+        and flag("net_in_mcs")
+        and flag("net_beats_anchor")
+        and flag("net_calm_guardrail")
     )
-    return {"M3": cond_m3, "keep_m0": not cond_m3}
+    return {"net": cond_net, "keep_anchor": not cond_net}
 
 
 def verdict_from_conditions(
@@ -69,8 +68,11 @@ def verdict_from_conditions(
     lockbox_conditions: Mapping[str, Any],
 ) -> Verdict:
     """Promote the final model only when both splits satisfy every condition."""
-    if not (dev_ok and lockbox_ok):
-        return "KEEP_M0_PRICE_ONLY"
-    if dev_conditions.get("M3") is True and lockbox_conditions.get("M3") is True:
-        return "SHIP_M3_NEURAL"
-    return "KEEP_M0_PRICE_ONLY"
+    if (
+        dev_ok
+        and lockbox_ok
+        and dev_conditions.get("net") is True
+        and lockbox_conditions.get("net") is True
+    ):
+        return PROMOTE_VERDICT
+    return KEEP_VERDICT

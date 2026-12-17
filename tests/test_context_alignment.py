@@ -1,4 +1,4 @@
-"""Contract tests pinning the cross-attention M3 model-construction constants."""
+"""Contract tests pinning the AnchoredNewsVolatilityNet construction constants."""
 
 from __future__ import annotations
 
@@ -8,12 +8,7 @@ import pytest
 import torch
 import torch.nn as nn
 from vol_eval.config import RunConfig
-from vol_features.panel_schema import (
-    M0_FEATURES,
-    M3_FEATURES,
-    MODEL_FEATURES,
-    PanelConfig,
-)
+from vol_features.panel_schema import MARKET_FEATURES, PanelConfig
 from vol_models.exact_glm import ConvexQlikeSpec
 from vol_models.neural.anchored import (
     AnchoredNewsVolatilityNet,
@@ -25,7 +20,7 @@ from vol_models.neural.training import build_adamw_param_groups
 
 
 def test_model_features_match_final_only_context_spec() -> None:
-    assert M0_FEATURES == (
+    assert MARKET_FEATURES == (
         "ln_c_f",
         "ln_c_s",
         "ln_j_f",
@@ -35,10 +30,6 @@ def test_model_features_match_final_only_context_spec() -> None:
         "vix_term_slope",
         "ln_gap_days",
     )
-    # The final cross-attention model consumes the 8 anchor features plus raw headlines.
-    assert M3_FEATURES == M0_FEATURES
-    assert MODEL_FEATURES == {"M0": M0_FEATURES, "M3": M3_FEATURES}
-    assert len(M0_FEATURES) == 8
 
 
 def test_run_config_geometry_and_model_defaults_match_context_spec() -> None:

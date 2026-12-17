@@ -226,9 +226,9 @@ def _fake_eval(
     cal = calibration_diagnostics(np.array([1e-4]), np.array([1e-4]))
     cal["anomalies"] = cal_anomalies or []
     cal["mean_ratio_y_over_h"] = ratio
-    models = ["M0", "M3"]
+    models = ["anchor", "net"]
     dm_hln = {
-        "M3_vs_M0": {
+        "net_vs_anchor": {
             "ok": True,
             "mean_loss_diff": 0.0,
             "p_value": 1.0,
@@ -252,17 +252,17 @@ def _fake_eval(
         "checks": {
             "mcs_ok": True,
             "news_coverage_sufficient": True,
-            "m0_excluded_mcs": False,
-            "m3_in_mcs": True,
-            "m3_beats_m0": False,
-            "m3_calm_guardrail": guardrail,
+            "anchor_excluded_mcs": False,
+            "net_in_mcs": True,
+            "net_beats_anchor": False,
+            "net_calm_guardrail": guardrail,
         },
-        "conditions": {"M3": False, "keep_m0": True},
+        "conditions": {"net": False, "keep_anchor": True},
         "mcs": {
             "ok": True,
-            "included": ["M0", "M3"],
+            "included": ["anchor", "net"],
             "excluded": [],
-            "pvalues": {"M0": 1.0, "M3": 1.0},
+            "pvalues": {"anchor": 1.0, "net": 1.0},
             "size": 0.10,
             "reps": 100,
             "block_size": 10,
@@ -270,7 +270,7 @@ def _fake_eval(
             "bootstrap": "cbb",
             "seed": 42,
         },
-        "calm_m3_over_m0_ratio": ratio,
+        "calm_net_over_anchor_ratio": ratio,
         "seed_variance": {
             "anomalies": ["seed instability: p99 coefficient of variation across seeds > 50%"]
             if ratio > 1.5
@@ -294,8 +294,8 @@ def _complete_oof(frame: pl.DataFrame) -> pl.DataFrame:
             .alias("ckpt_year")
         )
     if "y_rv" not in out.columns:
-        if "pred_M0" in out.columns:
-            out = out.with_columns(pl.col("pred_M0").cast(pl.Float64).alias("y_rv"))
+        if "pred_anchor" in out.columns:
+            out = out.with_columns(pl.col("pred_anchor").cast(pl.Float64).alias("y_rv"))
         else:
             out = out.with_columns(pl.lit(1e-4).alias("y_rv"))
     if "vix_lag1" not in out.columns:
@@ -319,7 +319,7 @@ def _eval_from_oof(
     y = sub.get_column("y_rv").to_numpy().astype(float)
     models: list[str] = []
     qlike: dict[str, float] = {}
-    for model in ("M0", "M3"):
+    for model in ("anchor", "net"):
         col = f"pred_{model}"
         if col not in sub.columns:
             continue
@@ -343,8 +343,8 @@ def _eval_from_oof(
     }
     ev["checks"] = {
         **ev["checks"],
-        "m3_in_mcs": "M3" in models,
-        "m3_calm_guardrail": ev["checks"]["m3_calm_guardrail"] if "M3" in models else False,
+        "net_in_mcs": "net" in models,
+        "net_calm_guardrail": ev["checks"]["net_calm_guardrail"] if "net" in models else False,
     }
     return ev
 
@@ -355,10 +355,10 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
             {
                 "split": ["dev"] * 4,
                 "session_date": [dt.date(2024, 1, 2) + dt.timedelta(days=i) for i in range(4)],
-                "pred_M0": [1e-4, 2e-4, 3e-4, 4e-4],
-                "pred_M3": [1e-4, 2e-4, 3e-4, 4e-4],
-                "m3_seed_11": [1e-4, 2e-4, 3e-4, 4e-4],
-                "m3_seed_22": [1e-4, 2e-4, 3e-4, 4e-4],
+                "pred_anchor": [1e-4, 2e-4, 3e-4, 4e-4],
+                "pred_net": [1e-4, 2e-4, 3e-4, 4e-4],
+                "net_seed_11": [1e-4, 2e-4, 3e-4, 4e-4],
+                "net_seed_22": [1e-4, 2e-4, 3e-4, 4e-4],
             }
         )
     )
@@ -369,7 +369,7 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
         ],
         "summary": {"n_seed_runs": 4},
     }
-    verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
+    verdict = {"verdict": "KEEP_ANCHOR"}
     audit = audit_oof_post_model(
         oof,
         _eval_from_oof(oof, "dev", ["calibration warning"]),
@@ -378,8 +378,8 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
         verdict,
     )
     codes = {i["code"] for i in audit["issues"]}
-    assert "dev_M0_calibration" in codes
-    assert "m3_collapsed_to_m0_anchor" in codes
+    assert "dev_anchor_calibration" in codes
+    assert "net_collapsed_to_anchor" in codes
     assert "gate_mostly_closed" in codes
     assert audit["passed"] is True, audit["issues"]  # all info/warning
     audit_bad = audit_oof_post_model(
@@ -392,7 +392,7 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
     codes_bad = {i["code"] for i in audit_bad["issues"]}
     assert "dev_calm_guardrail_failed" in codes_bad
     assert "lockbox_calm_guardrail_failed" in codes_bad
-    assert "lockbox_M0_bias" in codes_bad
+    assert "lockbox_anchor_bias" in codes_bad
     assert "lockbox_seed_variance" in codes_bad
     # Missing split is an error and fails post-model audit
     missing = audit_oof_post_model(
@@ -408,7 +408,7 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
         **ev_valid,
         "dm_hln": {
             **ev_valid["dm_hln"],
-            "M3_vs_M0": {**ev_valid["dm_hln"]["M3_vs_M0"], "p_value": -0.1},
+            "net_vs_anchor": {**ev_valid["dm_hln"]["net_vs_anchor"], "p_value": -0.1},
         },
     }
     bad_p = audit_oof_post_model(
@@ -506,8 +506,8 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
                 dt.date(2024, 1, 2),
                 dt.date(2025, 1, 3),
             ],
-            "pred_M0": [1e-4, 1e-4, 1e-4, 1e-4, 1e-4],
-            "pred_M3": [1e-4, 1e-4, 1e-4, 1e-10, 1e-1],
+            "pred_anchor": [1e-4, 1e-4, 1e-4, 1e-4, 1e-4],
+            "pred_net": [1e-4, 1e-4, 1e-4, 1e-10, 1e-1],
         }
     )
     ev_ok = _fake_eval()
@@ -517,12 +517,12 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
     codes = {i["code"] for i in audit["issues"]}
     assert "dev_duplicate_oof_dates" in codes
     assert "dev_lockbox_oof_overlap" in codes
-    assert "dev_M0_degenerate_forecast" in codes
-    assert "lockbox_M0_degenerate_forecast" in codes
-    assert "lockbox_M3_range_exceeds_eta_clip" in codes
+    assert "dev_anchor_degenerate_forecast" in codes
+    assert "lockbox_anchor_degenerate_forecast" in codes
+    assert "lockbox_net_range_exceeds_eta_clip" in codes
     assert audit["passed"] is False  # duplicate/overlap are errors
 
-    # SHIP_M3 verdict with false conditions and M3==M0 collapse -> errors
+    # PROMOTE_NET verdict with false conditions and net==anchor collapse -> errors
     oof_collapse = pl.DataFrame(
         {
             "split": ["dev", "dev", "lockbox", "lockbox"],
@@ -532,26 +532,26 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
                 dt.date(2025, 1, 2),
                 dt.date(2025, 1, 3),
             ],
-            "pred_M0": [1e-4, 2e-4, 1e-4, 2e-4],
-            "pred_M3": [1e-4, 2e-4, 1e-4, 2e-4],
+            "pred_anchor": [1e-4, 2e-4, 1e-4, 2e-4],
+            "pred_net": [1e-4, 2e-4, 1e-4, 2e-4],
         }
     )
 
-    def ev_with(cond_m3: bool) -> dict[str, Any]:
+    def ev_with(cond_net: bool) -> dict[str, Any]:
         ev = _fake_eval()
-        ev["conditions"] = {"M3": cond_m3, "keep_m0": not cond_m3}
+        ev["conditions"] = {"net": cond_net, "keep_anchor": not cond_net}
         ev["checks"] = {
             "mcs_ok": True,
             "news_coverage_sufficient": True,
-            "m0_excluded_mcs": False,
-            "m3_in_mcs": True,
-            "m3_beats_m0": False,
-            "m3_calm_guardrail": True,
+            "anchor_excluded_mcs": False,
+            "net_in_mcs": True,
+            "net_beats_anchor": False,
+            "net_calm_guardrail": True,
         }
-        ev["qlike"] = {"M0": 0.4, "M3": 0.6}
+        ev["qlike"] = {"anchor": 0.4, "net": 0.6}
         return ev
 
-    verdict = {"verdict": "SHIP_M3_NEURAL"}
+    verdict = {"verdict": "PROMOTE_NET"}
     bad_verdict = audit_oof_post_model(
         oof_collapse,
         ev_with(False),
@@ -562,10 +562,10 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
     bad_codes = {i["code"] for i in bad_verdict["issues"]}
     assert "verdict_inconsistent_dev" in bad_codes
     assert "verdict_inconsistent_lockbox" in bad_codes
-    assert "m3_collapsed_to_m0_anchor" in bad_codes
+    assert "net_collapsed_to_anchor" in bad_codes
     assert bad_verdict["passed"] is False
-    # M3 worse than anchor warning
-    assert "dev_m3_worse_than_m0_anchor" in bad_codes
+    # net worse than anchor warning
+    assert "dev_net_worse_than_anchor" in bad_codes
     shipped_collapse = audit_oof_post_model(
         oof_collapse,
         ev_with(True),
@@ -574,10 +574,10 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
         verdict,
     )
     assert any(
-        i["code"] == "shipped_m3_collapsed_to_anchor" and i["severity"] == "error"
+        i["code"] == "promoted_net_collapsed_to_anchor" and i["severity"] == "error"
         for i in shipped_collapse["issues"]
     )
-    # M3 enabled but no training diagnostics recorded -> error
+    # net enabled but no training diagnostics recorded -> error
     no_diag = audit_oof_post_model(
         oof_collapse,
         ev_with(True),
@@ -619,7 +619,7 @@ def test_training_audit_nonfinite_and_summary_fields() -> None:
     assert summary["median_abs_final_gate_tanh"] == pytest.approx(0.019997)
 
 
-def test_post_model_audit_checks_m3_seed_ensemble_integrity() -> None:
+def test_post_model_audit_checks_net_seed_ensemble_integrity() -> None:
     oof = _complete_oof(
         pl.DataFrame(
             {
@@ -630,51 +630,50 @@ def test_post_model_audit_checks_m3_seed_ensemble_integrity() -> None:
                     dt.date(2025, 1, 2),
                     dt.date(2025, 1, 3),
                 ],
-                "pred_M0": [1.0e-4, 2.0e-4, 1.0e-4, 2.5e-4],
-                "pred_M3": [1.1e-4, 2.1e-4, 1.05e-4, 2.55e-4],
-                "m3_seed_11": [1.0e-4, 2.0e-4, 1.0e-4, 2.5e-4],
-                "m3_seed_22": [1.2e-4, 2.2e-4, 1.1e-4, 2.6e-4],
+                "pred_anchor": [1.0e-4, 2.0e-4, 1.0e-4, 2.5e-4],
+                "pred_net": [1.1e-4, 2.1e-4, 1.05e-4, 2.55e-4],
+                "net_seed_11": [1.0e-4, 2.0e-4, 1.0e-4, 2.5e-4],
+                "net_seed_22": [1.2e-4, 2.2e-4, 1.1e-4, 2.6e-4],
             }
         )
     )
-    # pred_M3 must equal the seed mean for the clean fixture
-    oof = oof.with_columns(((pl.col("m3_seed_11") + pl.col("m3_seed_22")) / 2.0).alias("pred_M3"))
+    # pred_net must equal the seed mean for the clean fixture
+    seed_mean = (pl.col("net_seed_11") + pl.col("net_seed_22")) / 2.0
+    oof = oof.with_columns(seed_mean.alias("pred_net"))
     ev_dev = _eval_from_oof(oof, "dev")
     ev_lock = _eval_from_oof(oof, "lockbox")
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 8}}
-    ok = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "KEEP_M0_PRICE_ONLY"})
+    ok = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "KEEP_ANCHOR"})
     assert ok["passed"] is True, ok["issues"]
     tampered = oof.with_columns(
         pl.when(pl.col("split") == "dev")
-        .then(pl.col("pred_M3") * 1.05)
-        .otherwise(pl.col("pred_M3"))
-        .alias("pred_M3")
+        .then(pl.col("pred_net") * 1.05)
+        .otherwise(pl.col("pred_net"))
+        .alias("pred_net")
     )
-    bad = audit_oof_post_model(
-        tampered, ev_dev, ev_lock, training, {"verdict": "KEEP_M0_PRICE_ONLY"}
-    )
-    assert any(i["code"] == "dev_m3_seed_ensemble_mismatch" for i in bad["issues"])
+    bad = audit_oof_post_model(tampered, ev_dev, ev_lock, training, {"verdict": "KEEP_ANCHOR"})
+    assert any(i["code"] == "dev_net_seed_ensemble_mismatch" for i in bad["issues"])
     missing = audit_oof_post_model(
-        oof.drop("m3_seed_11", "m3_seed_22"),
+        oof.drop("net_seed_11", "net_seed_22"),
         ev_dev,
         ev_lock,
         training,
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
     )
-    assert any(i["code"] == "m3_seed_columns_missing" for i in missing["issues"])
+    assert any(i["code"] == "net_seed_columns_missing" for i in missing["issues"])
     nonfinite = audit_oof_post_model(
         oof.with_columns(
             pl.when(pl.col("split") == "dev")
             .then(float("nan"))
-            .otherwise(pl.col("m3_seed_11"))
-            .alias("m3_seed_11")
+            .otherwise(pl.col("net_seed_11"))
+            .alias("net_seed_11")
         ),
         ev_dev,
         ev_lock,
         training,
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
     )
-    assert any(i["code"] == "dev_m3_seed_nonfinite" for i in nonfinite["issues"])
+    assert any(i["code"] == "dev_net_seed_nonfinite" for i in nonfinite["issues"])
 
 
 def test_seed_variance_nan_anomalies() -> None:
@@ -715,10 +714,10 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
                 "test_year": [2024, 2024, 2025, 2025],
                 "ckpt_year": [2023, 2023, 2024, 2024],
                 "y_rv": [1.0e-4, 2.0e-4, 1.5e-4, 2.5e-4],
-                "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-                "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
-                "m3_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-                "m3_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
+                "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+                "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+                "net_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+                "net_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
             }
         )
     )
@@ -750,7 +749,7 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
             ev_dev,
             ev_lock,
             training,
-            {"verdict": "KEEP_M0_PRICE_ONLY"},
+            {"verdict": "KEEP_ANCHOR"},
             expected_seeds=expected_seeds,
             dev_period=("2024-01-01", "2024-12-31"),
             lockbox_period=("2025-01-01", "2026-12-31"),
@@ -783,7 +782,7 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
     assert any(i["code"] == "dev_oof_outside_requested_period" for i in res["issues"])
 
     bad_seeds = _audit(oof, expected_seeds=(11, 22, 33))
-    assert any(i["code"] == "m3_seed_columns_mismatch" for i in bad_seeds["issues"])
+    assert any(i["code"] == "net_seed_columns_mismatch" for i in bad_seeds["issues"])
 
     bad_y = oof.with_columns(
         pl.when(pl.col("split") == "dev")
@@ -797,12 +796,12 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
     zero_pred = oof.with_columns(
         pl.when(pl.col("split") == "lockbox")
         .then(pl.lit(0.0))
-        .otherwise(pl.col("pred_M3"))
-        .alias("pred_M3")
+        .otherwise(pl.col("pred_net"))
+        .alias("pred_net")
     )
     res = _audit(zero_pred)
     assert any(
-        i["code"] == "lockbox_M3_nonpositive_predictions" and i["severity"] == "error"
+        i["code"] == "lockbox_net_nonpositive_predictions" and i["severity"] == "error"
         for i in res["issues"]
     )
 
@@ -854,10 +853,10 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
                 "test_year": [2024, 2024, 2025, 2025],
                 "ckpt_year": [2023, 2023, 2024, 2024],
                 "y_rv": [1.0e-4, 2.0e-4, 1.5e-4, 2.5e-4],
-                "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-                "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
-                "m3_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-                "m3_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
+                "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+                "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+                "net_seed_11": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+                "net_seed_22": [1.2e-4, 2.2e-4, 1.7e-4, 2.7e-4],
             }
         )
     )
@@ -886,7 +885,7 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
             ev_dev or ev_dev_clean,
             ev_lock or ev_lock_clean,
             train or training,
-            {"verdict": "KEEP_M0_PRICE_ONLY"},
+            {"verdict": "KEEP_ANCHOR"},
             expected_seeds=(11, 22),
             dev_period=("2024-01-01", "2024-12-31"),
             lockbox_period=("2025-01-01", "2026-12-31"),
@@ -896,7 +895,7 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
     ok = _audit(oof)
     assert ok["passed"] is True, ok["issues"]
 
-    missing_pred = _audit(oof.drop("pred_M3"))
+    missing_pred = _audit(oof.drop("pred_net"))
     assert any(i["code"] == "missing_prediction_columns" for i in missing_pred["issues"])
     assert missing_pred["passed"] is False
 
@@ -910,18 +909,18 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
     assert any(i["code"] == "training_audit_failed" for i in res_tr["issues"])
     assert res_tr["passed"] is False
 
-    ev_no_m3 = _fake_eval()
-    ev_no_m3["models"] = ["M0"]
-    res_m3 = _audit(oof, ev_dev=ev_no_m3, ev_lock=ev_no_m3)
-    assert any(i["code"] == "dev_required_model_missing" for i in res_m3["issues"])
-    assert res_m3["passed"] is False
+    ev_no_net = _fake_eval()
+    ev_no_net["models"] = ["anchor"]
+    res_net = _audit(oof, ev_dev=ev_no_net, ev_lock=ev_no_net)
+    assert any(i["code"] == "dev_required_model_missing" for i in res_net["issues"])
+    assert res_net["passed"] is False
 
 
 def test_post_model_audit_empty_and_invalid_split_oof() -> None:
     empty = pl.DataFrame()
     ev = _fake_eval()
     res_empty = audit_oof_post_model(
-        empty, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_M0_PRICE_ONLY"}
+        empty, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_ANCHOR"}
     )
     assert res_empty["passed"] is False
     assert any(i["code"] == "empty_oof" for i in res_empty["issues"])
@@ -930,12 +929,12 @@ def test_post_model_audit_empty_and_invalid_split_oof() -> None:
         {
             "split": ["dev", "bogus"],
             "session_date": [dt.date(2024, 1, 2), dt.date(2024, 1, 3)],
-            "pred_M0": [1e-4, 1e-4],
-            "pred_M3": [1e-4, 1e-4],
+            "pred_anchor": [1e-4, 1e-4],
+            "pred_net": [1e-4, 1e-4],
         }
     )
     res_split = audit_oof_post_model(
-        bad_split, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_M0_PRICE_ONLY"}
+        bad_split, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_ANCHOR"}
     )
     assert res_split["passed"] is False
     assert any(i["code"] == "invalid_oof_split_labels" for i in res_split["issues"])
@@ -974,18 +973,18 @@ def test_post_model_audit_handles_malformed_training_audit_without_crashing() ->
                 dt.date(2025, 1, 2),
                 dt.date(2025, 1, 3),
             ],
-            "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
         }
     )
     ev = _fake_eval()
-    ev["conditions"] = {"M3": False, "keep_m0": True}
+    ev["conditions"] = {"net": False, "keep_anchor": True}
     bad_training = {
         "passed": False,
         "issues": ["junk", {"code": "x", "severity": "bogus", "count": "oops", "detail": 1}],
         "summary": {"n_seed_runs": "bad"},
     }
-    audit = audit_oof_post_model(oof, ev, ev, bad_training, {"verdict": "KEEP_M0_PRICE_ONLY"})
+    audit = audit_oof_post_model(oof, ev, ev, bad_training, {"verdict": "KEEP_ANCHOR"})
     codes = {i["code"] for i in audit["issues"]}
     assert "invalid_training_audit_issue" in codes
     assert "training_audit_failed" in codes
@@ -1001,12 +1000,12 @@ def test_post_model_audit_malformed_fold_test_years_and_oof_years_do_not_crash()
             "session_date": [dt.date(2024, 1, 2), dt.date(2024, 1, 3)],
             "test_year": ["bad", "bad"],
             "ckpt_year": ["bad", "bad"],
-            "pred_M0": [1.1e-4, 2.1e-4],
-            "pred_M3": [1.15e-4, 2.15e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4],
+            "pred_net": [1.15e-4, 2.15e-4],
         }
     )
     ev = _fake_eval()
-    ev["conditions"] = {"M3": False, "keep_m0": True}
+    ev["conditions"] = {"net": False, "keep_anchor": True}
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 2}}
     records = [{"fold_id": 0, "split": "dev", "test_years": "2024-01-02"}]
     audit = audit_oof_post_model(
@@ -1014,7 +1013,7 @@ def test_post_model_audit_malformed_fold_test_years_and_oof_years_do_not_crash()
         ev,
         ev,
         training,
-        {"verdict": "KEEP_M0_PRICE_ONLY"},
+        {"verdict": "KEEP_ANCHOR"},
         expected_seeds=(11, 22),
         fold_records=records,
     )
@@ -1035,16 +1034,16 @@ def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None
                 dt.date(2025, 1, 2),
                 dt.date(2025, 1, 3),
             ],
-            "pred_M0": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "pred_M3": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
+            "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
+            "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
         }
     )
     ev = _fake_eval()
-    ev["conditions"] = {"M3": False, "keep_m0": True}
+    ev["conditions"] = {"net": False, "keep_anchor": True}
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
 
     def _audit(frame: pl.DataFrame) -> PostModelAuditResult:
-        return audit_oof_post_model(frame, ev, ev, training, {"verdict": "KEEP_M0_PRICE_ONLY"})
+        return audit_oof_post_model(frame, ev, ev, training, {"verdict": "KEEP_ANCHOR"})
 
     date_str = _audit(base.with_columns(pl.col("session_date").cast(pl.String)))
     assert "invalid_oof_session_date_dtype" in {i["code"] for i in date_str["issues"]}
@@ -1054,10 +1053,10 @@ def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None
     assert split_int["passed"] is False
     y_str = _audit(base.with_columns(pl.lit("bad").alias("y_rv")))
     assert "oof_non_numeric_targets" in {i["code"] for i in y_str["issues"]}
-    pred_str = _audit(base.with_columns(pl.lit("bad").alias("pred_M3")))
-    assert "dev_M3_non_numeric_predictions" in {i["code"] for i in pred_str["issues"]}
-    pred_null = _audit(base.with_columns(pl.lit(None, dtype=pl.Float64).alias("pred_M0")))
-    assert "dev_M0_nonfinite_predictions" in {i["code"] for i in pred_null["issues"]}
+    pred_str = _audit(base.with_columns(pl.lit("bad").alias("pred_net")))
+    assert "dev_net_non_numeric_predictions" in {i["code"] for i in pred_str["issues"]}
+    pred_null = _audit(base.with_columns(pl.lit(None, dtype=pl.Float64).alias("pred_anchor")))
+    assert "dev_anchor_nonfinite_predictions" in {i["code"] for i in pred_null["issues"]}
     null_date = _audit(
         base.with_columns(
             pl.when(pl.int_range(pl.len()) == 0)
@@ -1070,6 +1069,6 @@ def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None
     year_str = _audit(base.with_columns(pl.lit("bad").alias("test_year")))
     assert "dev_oof_test_year_mismatch" in {i["code"] for i in year_str["issues"]}
     seed_str = _audit(
-        base.with_columns(pl.lit("bad").alias("m3_seed_11"), pl.lit("bad").alias("m3_seed_22"))
+        base.with_columns(pl.lit("bad").alias("net_seed_11"), pl.lit("bad").alias("net_seed_22"))
     )
-    assert "dev_m3_seed_non_numeric" in {i["code"] for i in seed_str["issues"]}
+    assert "dev_net_seed_non_numeric" in {i["code"] for i in seed_str["issues"]}
