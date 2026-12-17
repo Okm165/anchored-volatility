@@ -150,7 +150,8 @@ def _probe_on_device(
         cos = float(np.min(np.sum(ref_n * probe_n, axis=1)))
         ok = bool(np.all(np.isfinite(probe)) and cos > 0.999)
         return (ok, cos, model if ok else None)
-    except Exception:
+    except Exception as exc:
+        logger.warning("ChronoBERT probe attn=%s dtype=%s failed: %r", attn_impl, dtype, exc)
         return (False, float("-inf"), None)
 
 
@@ -183,7 +184,7 @@ def _load_rocm_backend(
     ):
         if candidate not in attempts:
             attempts.append(candidate)
-    last_cos = float("-inf")
+    outcomes: list[str] = []
     for attn_impl, dtype in attempts:
         ok, cos, model = _probe_on_device(
             cfg=cfg,
@@ -205,10 +206,9 @@ def _load_rocm_backend(
                 dtype_used=dtype,
                 parity_cosine=cos,
             )
-        last_cos = cos
+        outcomes.append(f"{attn_impl}/{dtype}: cos={cos:.6f}")
     raise RuntimeError(
-        f"ChronoBERT ROCm numerical parity failed even "
-        f"in eager float32 fallback (cos={last_cos:.6f})"
+        "ChronoBERT ROCm numerical parity failed for every backend attempt: " + "; ".join(outcomes)
     )
 
 

@@ -17,12 +17,8 @@ class DataQualityError(RuntimeError):
 
 
 def schema_fail_counts(result: Any) -> dict[str, int]:
-    """Best-effort extraction of Dataframely failure counts for report details."""
-    try:
-        counts = result.failure.counts()
-        return {str(k): int(v) for k, v in dict(counts).items()}
-    except Exception:
-        return {}
+    """Per-rule Dataframely failure counts for report details."""
+    return {str(k): int(v) for k, v in dict(result.failure.counts()).items()}
 
 
 class DataQualityReport(AuditReport):

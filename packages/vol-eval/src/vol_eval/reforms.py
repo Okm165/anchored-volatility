@@ -180,15 +180,12 @@ def _embedding_cache_provenance(root: Path, walk: WalkForwardResult) -> dict[str
         count: int | None = None
         meta_path = cache_dir / "meta.json"
         if meta_path.is_file():
-            try:
-                meta_obj = json.loads(meta_path.read_text(encoding="utf-8"))
-                if isinstance(meta_obj, dict):
-                    meta_map = cast("dict[str, Any]", meta_obj)
-                    raw_count: object = meta_map.get("count")
-                    if is_strict_int(raw_count):
-                        count = raw_count
-            except Exception:
-                count = None
+            # The cache validated this meta.json during the run; failures here are real.
+            meta_obj: object = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(meta_obj, dict):
+                raw_count: object = cast("dict[str, Any]", meta_obj).get("count")
+                if is_strict_int(raw_count):
+                    count = raw_count
         out[model_id] = {
             "cache_relative_dir": rel_dir,
             "n_embeddings": count,
