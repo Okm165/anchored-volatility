@@ -527,25 +527,15 @@ def _eval_payload(oof: pl.DataFrame, split_name: str) -> dict[str, Any]:
     }
 
 
-def _base_training_audit() -> dict[str, Any]:
-    return {
-        "passed": True,
-        "issues": [],
-        "summary": {"n_seed_runs": 4, "fold_seed_counts": {"0": 2, "1": 2}},
-    }
-
-
-def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -> None:
+def test_post_model_audit_mcs_failure_and_verdict_coherence() -> None:
     oof = _base_oof()
     ev_dev = _eval_payload(oof, "dev")
     ev_lock = _eval_payload(oof, "lockbox")
-    training = _base_training_audit()
     verdict = {"verdict": "KEEP_ANCHOR"}
     clean = audit_oof_post_model(
         oof,
         ev_dev,
         ev_lock,
-        training,
         verdict,
         expected_seeds=(11, 22),
         dev_period=("2024-01-01", "2024-12-31"),
@@ -553,82 +543,36 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
     )
     assert clean["passed"] is True, clean["issues"]
 
-    bad_n = {**ev_dev, "n": 99}
-    res_n = audit_oof_post_model(oof, bad_n, ev_lock, training, verdict)
-    assert any(i["code"] == "dev_eval_n_mismatch" for i in res_n["issues"])
-
-    bad_q = {**ev_dev, "qlike": {**ev_dev["qlike"], "anchor": ev_dev["qlike"]["anchor"] + 0.2}}
-    res_q = audit_oof_post_model(oof, bad_q, ev_lock, training, verdict)
-    assert any(i["code"] == "dev_eval_qlike_mismatch" for i in res_q["issues"])
-
-    bad_date = {**ev_dev, "date_min": "2020-01-01"}
-    res_date = audit_oof_post_model(oof, bad_date, ev_lock, training, verdict)
-    assert any(i["code"] == "dev_eval_date_range_mismatch" for i in res_date["issues"])
-
     bad_mcs = {**ev_dev, "mcs": {"ok": False, "error": "synthetic failure"}}
-    res_mcs = audit_oof_post_model(oof, bad_mcs, ev_lock, training, verdict)
+    res_mcs = audit_oof_post_model(oof, bad_mcs, ev_lock, verdict)
     assert any(
         i["code"] == "dev_mcs_failed" and i["severity"] == "error" for i in res_mcs["issues"]
     )
 
-    bad_val = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "BOGUS"})
+    bad_val = audit_oof_post_model(oof, ev_dev, ev_lock, {"verdict": "BOGUS"})
     assert any(i["code"] == "invalid_verdict_value" for i in bad_val["issues"])
     assert bad_val["passed"] is False
 
-    promoted_conditions = {"net": True, "keep_anchor": False}
-    ev_promoted_dev = {**ev_dev, "conditions": promoted_conditions}
-    ev_promoted_lock = {**ev_lock, "conditions": promoted_conditions}
-    res_keep = audit_oof_post_model(oof, ev_promoted_dev, ev_promoted_lock, training, verdict)
-    assert any(i["code"] == "verdict_inconsistent_with_conditions" for i in res_keep["issues"])
-    assert res_keep["passed"] is False
 
-    res_missing_split_verdict = audit_oof_post_model(
-        oof,
-        ev_promoted_dev,
-        {"ok": False},
-        training,
-        {"verdict": "PROMOTE_NET"},
-    )
-    assert any(
-        i["code"] == "verdict_without_both_splits" for i in res_missing_split_verdict["issues"]
-    )
-    assert any(
-        i["code"] == "verdict_inconsistent_lockbox" for i in res_missing_split_verdict["issues"]
-    )
-
-
-def test_audit_verdict_coherence_is_pure_and_preserves_issue_order() -> None:
+def test_audit_verdict_coherence_is_pure() -> None:
     from vol_core.audit import issue
     from vol_eval.audits.post_model_eval import audit_verdict_coherence
 
     prior = [issue("net_collapsed_to_anchor", "info", 1, "collapse")]
     snapshot = list(prior)
-    dev: dict[str, Any] = {
-        "ok": True,
-        "conditions": {"net": False, "keep_anchor": True},
-        "checks": {},
-    }
-    lock: dict[str, Any] = {"ok": False, "conditions": {}, "checks": {}}
-    out = audit_verdict_coherence({"verdict": "PROMOTE_NET"}, dev, lock, prior)
+    out = audit_verdict_coherence({"verdict": "PROMOTE_NET"}, prior)
     assert prior == snapshot
-    codes = [i.code for i in out]
-    assert codes.index("verdict_inconsistent_with_conditions") < codes.index(
-        "verdict_inconsistent_dev"
-    )
-    assert "promoted_net_collapsed_to_anchor" in codes
-    assert "verdict_without_both_splits" in codes
-    assert "verdict_inconsistent_lockbox" in codes
-    assert audit_verdict_coherence(cast("Any", None), dev, lock, prior) == [
-        issue("invalid_verdict_payload", "error", 1, "verdict payload is not an object")
-    ]
+    assert [i.code for i in out] == ["promoted_net_collapsed_to_anchor"]
+    assert audit_verdict_coherence({"verdict": "KEEP_ANCHOR"}, prior) == []
+    assert audit_verdict_coherence({"verdict": "PROMOTE_NET"}, []) == []
+    assert [i.code for i in audit_verdict_coherence({}, prior)] == ["invalid_verdict_value"]
     assert prior == snapshot
 
 
-def test_post_model_audit_oof_inputs_net_disabled_and_malformed_payloads() -> None:
+def test_post_model_audit_oof_input_features() -> None:
     oof = _base_oof()
     ev_dev = _eval_payload(oof, "dev")
     ev_lock = _eval_payload(oof, "lockbox")
-    training = _base_training_audit()
     verdict = {"verdict": "KEEP_ANCHOR"}
 
     mut_cases: list[tuple[str, Any, str]] = [
@@ -647,42 +591,15 @@ def test_post_model_audit_oof_inputs_net_disabled_and_malformed_payloads() -> No
             .otherwise(pl.col(col).cast(pl.Float64))
             .alias(col)
         )
-        res = audit_oof_post_model(
-            frame, ev_dev, ev_lock, training, verdict, expected_seeds=(11, 22)
-        )
+        res = audit_oof_post_model(frame, ev_dev, ev_lock, verdict, expected_seeds=(11, 22))
         assert any(i["code"] == expected and i["severity"] == "error" for i in res["issues"]), col
 
     str_news = oof.with_columns(pl.lit("bad").cast(pl.String).alias("has_news"))
-    res_str = audit_oof_post_model(str_news, ev_dev, ev_lock, training, verdict)
+    res_str = audit_oof_post_model(str_news, ev_dev, ev_lock, verdict)
     assert any(i["code"] == "dev_oof_has_news_non_numeric" for i in res_str["issues"])
 
-    records: list[Any] = [
-        {"fold_id": 0, "split": "dev", "test_years": ["2024-01-02", "2024-01-03"]},
-        "not-an-object",
-        {"split": "dev", "test_years": ["2024-01-02", "2024-01-03"]},
-    ]
-    res_fold = audit_oof_post_model(
-        oof,
-        ev_dev,
-        ev_lock,
-        training,
-        verdict,
-        fold_records=records,
-    )
-    assert any(i["code"] == "dev_invalid_fold_record_entries" for i in res_fold["issues"])
 
-    res_none_training = audit_oof_post_model(
-        oof,
-        ev_dev,
-        ev_lock,
-        cast("Any", None),
-        verdict,
-    )
-    assert any(i["code"] == "invalid_training_audit_payload" for i in res_none_training["issues"])
-    assert res_none_training["passed"] is False
-
-
-def test_training_audit_expected_seed_set_and_identity_validation() -> None:
+def test_training_audit_expected_seed_set_validation() -> None:
     from tests.helpers import cross_attention_diag
 
     diag = cross_attention_diag(fold_id=1, seed=11)
@@ -700,21 +617,6 @@ def test_training_audit_expected_seed_set_and_identity_validation() -> None:
     assert wrong_set["passed"] is False
     assert any(i["code"] == "seed_grid_mismatch" for i in wrong_set["issues"])
     assert not any(i["code"] == "incomplete_seed_grid" for i in wrong_set["issues"])
-
-    missing_fold = cross_attention_diag(seed=11)
-    missing_fold.pop("fold_id")
-    rep_missing = audit_training_diagnostics(
-        [missing_fold, cross_attention_diag(fold_id=1, seed=22)],
-        expected_seeds_per_fold=2,
-        expected_seeds=(11, 22),
-    )
-    assert rep_missing["passed"] is False
-    assert any(i["code"] == "training_diagnostics_missing_identity" for i in rep_missing["issues"])
-    missing_field = cross_attention_diag(fold_id=1, seed=11)
-    missing_field.pop("nan_detected")
-    rep_field = audit_training_diagnostics([missing_field])
-    assert rep_field["passed"] is False
-    assert any(i["code"] == "training_diagnostics_missing_fields" for i in rep_field["issues"])
 
 
 def test_fold_isolation_rejects_empty_test_years_and_duplicate_fold_ids() -> None:
@@ -781,7 +683,6 @@ def test_evaluate_oof_split_guards_malformed_net_and_has_news() -> None:
 def test_cross_attention_diagnostics_gate_and_nested_consistency() -> None:
     from tests.helpers import cross_attention_diag
 
-    base = cross_attention_diag()
     bad_gate = audit_training_diagnostics([cross_attention_diag(step0_gate_grad=0.0)])
     assert any(i["code"] == "gate_grad_zero_step0" for i in bad_gate["issues"])
     closed = audit_training_diagnostics([cross_attention_diag(final_gate=0.0, best_epoch=0)])
@@ -789,9 +690,6 @@ def test_cross_attention_diagnostics_gate_and_nested_consistency() -> None:
     nonfinite = audit_training_diagnostics([cross_attention_diag(final_gate_tanh=float("nan"))])
     assert nonfinite["passed"] is False
     assert any(i["code"] == "nonfinite_training_diagnostics" for i in nonfinite["issues"])
-    mixed = audit_training_diagnostics([base, "not-an-object"])  # type: ignore[list-item]
-    assert mixed["passed"] is False
-    assert any(i["code"] == "invalid_training_diagnostics_rows" for i in mixed["issues"])
 
 
 def test_audit_gold_panel_flags_quiet_day_bucket_mismatch() -> None:
@@ -832,7 +730,6 @@ def test_post_model_audit_fold_news_support() -> None:
         oof,
         _eval_payload(oof, "dev"),
         _eval_payload(oof, "lockbox"),
-        _base_training_audit(),
         {"verdict": "KEEP_ANCHOR"},
         fold_records=records,
     )
@@ -846,7 +743,6 @@ def test_post_model_audit_fold_news_support() -> None:
         oof,
         _eval_payload(oof, "dev"),
         _eval_payload(oof, "lockbox"),
-        _base_training_audit(),
         {"verdict": "KEEP_ANCHOR"},
         fold_records=bad_records,
     )

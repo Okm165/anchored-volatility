@@ -23,7 +23,6 @@ ModelId = Literal["anchor", "net"]
 Verdict = Literal["PROMOTE_NET", "KEEP_ANCHOR"]
 
 MODEL_NAMES: Final[tuple[ModelId, ...]] = ("anchor", "net")
-DM_PAIRS: Final[tuple[tuple[ModelId, ModelId], ...]] = (("net", "anchor"),)
 
 
 class PipelineError(RuntimeError):

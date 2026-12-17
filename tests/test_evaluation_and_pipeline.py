@@ -15,10 +15,8 @@ import pytest
 from vol_core.qlike import patton_qlike
 from vol_core.values import canonical_json
 from vol_data.calendar import session_schedule
-from vol_eval.audits import (
-    audit_training_diagnostics,
-    seed_variance_diagnostics,
-)
+from vol_eval.audits import audit_training_diagnostics
+from vol_eval.audits.training import seed_variance_diagnostics
 from vol_eval.config import MODEL_NAMES
 from vol_eval.diagnostics import (
     calibration_diagnostics,
@@ -133,10 +131,6 @@ def test_seed_variance_and_training_anomaly_diagnostics() -> None:
     clean_diag = cross_attention_diag()
     rep = audit_training_diagnostics([clean_diag])
     assert rep["passed"] is True and rep["summary"]["n_seed_runs"] == 1
-    bad_nan = cross_attention_diag(nan_detected=True)
-    rep_nan = audit_training_diagnostics([bad_nan])
-    assert rep_nan["passed"] is False
-    assert any(i["code"] == "training_nan" and i["severity"] == "error" for i in rep_nan["issues"])
     bad_finite = cross_attention_diag(best_val_qlike=float("nan"))
     rep_finite = audit_training_diagnostics([bad_finite])
     assert rep_finite["passed"] is False

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from vol_core.audit import emit, issue
+from vol_core.audit import issue
 
 from vol_eval.audits.training_checks import (
     audit_gate_and_ensemble_health,
@@ -17,25 +16,11 @@ from vol_eval.audits.training_checks import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from vol_core.audit import AuditIssue
 
     from vol_eval.audits.common import SeedVarianceResult, TrainingAuditResult
-
-
-_REQUIRED_DIAG_FIELDS: tuple[str, ...] = (
-    "fold_id",
-    "seed",
-    "step0_anchor_max_rel_diff",
-    "step1_gate",
-    "final_gate",
-    "member_log_eta_std",
-    "best_epoch",
-    "epochs_run",
-    "initial_val_qlike",
-    "best_val_qlike",
-    "step0_gate_grad",
-    "nan_detected",
-)
 
 
 def _nanmedian(values: Sequence[float]) -> float:
@@ -43,13 +28,17 @@ def _nanmedian(values: Sequence[float]) -> float:
 
 
 def audit_training_diagnostics(
-    seed_diags: Sequence[object],
+    seed_diags: Sequence[Mapping[str, Any]],
     *,
     expected_seeds_per_fold: int | None = None,
     expected_seeds: Sequence[int] | None = None,
     expected_fold_ids: Sequence[object] | None = None,
 ) -> TrainingAuditResult:
-    """Audit per-seed AnchoredNewsVolatilityNet diagnostics and fold/seed coverage."""
+    """Audit per-seed AnchoredNewsVolatilityNet diagnostics and fold/seed coverage.
+
+    Rows are ``SeedTrainingDiagnostics.to_dict()`` records tagged with their fold by
+    ``walk_forward``; their shape and field types are fixed by that frozen dataclass.
+    """
     if not seed_diags:
         if expected_seeds_per_fold is not None:
             return {
@@ -67,47 +56,25 @@ def audit_training_diagnostics(
             }
         return {"passed": True, "n_seed_runs": 0, "issues": [], "summary": {}}
     issues: list[AuditIssue] = []
-    valid_diags: list[dict[str, Any]] = []
-    malformed_rows = 0
-    for item in seed_diags:
-        if isinstance(item, Mapping):
-            valid_diags.append(dict(cast("Mapping[str, Any]", item)))
-        else:
-            malformed_rows += 1
-    emit(
-        issues,
-        "invalid_training_diagnostics_rows",
-        malformed_rows,
-        "per-seed training diagnostics contain non-object entries",
-    )
-    for idx, diag in enumerate(valid_diags):
-        missing = [key for key in _REQUIRED_DIAG_FIELDS if key not in diag]
-        if missing:
-            emit(
-                issues,
-                "training_diagnostics_missing_fields",
-                len(missing),
-                f"row {idx} is missing required training diagnostic fields: {missing}",
-                examples=missing,
-            )
+    diags = list(seed_diags)
     grid_issues, fold_seed_counts = audit_seed_grid(
-        valid_diags,
+        diags,
         expected_seeds_per_fold,
         expected_seeds=expected_seeds,
         expected_fold_ids=expected_fold_ids,
     )
     issues.extend(grid_issues)
-    series = collect_series(valid_diags)
-    issues.extend(audit_history_and_epochs(valid_diags))
-    issues.extend(audit_numeric_fields(valid_diags, series))
+    series = collect_series(diags)
+    issues.extend(audit_history_and_epochs(diags))
+    issues.extend(audit_numeric_fields(diags, series))
     gate_issues, frac_zero_final, frac_effective_closed = audit_gate_and_ensemble_health(
-        series, len(valid_diags), 0.0001
+        series, len(diags), 0.0001
     )
     issues.extend(gate_issues)
-    fold_ids = [d.get("fold_id") for d in valid_diags if "fold_id" in d]
+    fold_ids = [d.get("fold_id") for d in diags if "fold_id" in d]
     n_folds = len({str(x) for x in fold_ids}) if fold_ids else None
     summary: dict[str, Any] = {
-        "n_seed_runs": len(valid_diags),
+        "n_seed_runs": len(diags),
         "n_folds": n_folds,
         "fold_seed_counts": fold_seed_counts,
         "max_step0_anchor_rel_diff": max(series.anchor_rel) if series.anchor_rel else float("nan"),
@@ -140,7 +107,7 @@ def audit_training_diagnostics(
     }
     return {
         "passed": not any(i.severity == "error" for i in issues),
-        "n_seed_runs": len(valid_diags),
+        "n_seed_runs": len(diags),
         "issues": [i.to_dict() for i in issues],
         "summary": summary,
     }

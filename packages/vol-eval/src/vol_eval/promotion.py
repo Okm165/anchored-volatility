@@ -19,9 +19,8 @@ CHECK_KEYS: Final[tuple[str, ...]] = (
     "net_calm_guardrail",
 )
 
-CONDITION_KEYS: Final[tuple[str, ...]] = ("net", "keep_anchor")
-
-DM_CHECK_KEYS: Final[tuple[tuple[str, str], ...]] = (("net_vs_anchor", "net_beats_anchor"),)
+DM_PAIR_KEY: Final = "net_vs_anchor"
+"""``dm_hln`` key of the single DM-HLN comparison (net loss minus anchor loss)."""
 
 PROMOTE_VERDICT: Final[Verdict] = "PROMOTE_NET"
 KEEP_VERDICT: Final[Verdict] = "KEEP_ANCHOR"

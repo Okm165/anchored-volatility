@@ -12,11 +12,12 @@ from vol_core.qlike import patton_qlike
 from vol_core.values import coerce_finite_float, json_safe
 
 from vol_eval.audits.training import seed_variance_diagnostics
-from vol_eval.config import DM_PAIRS, MODEL_NAMES, RunConfig
+from vol_eval.config import MODEL_NAMES, RunConfig
 from vol_eval.diagnostics import calibration_diagnostics, per_year_metrics, regime_slice_metrics
 from vol_eval.inference import dm_hln_test, model_confidence_set, rolling_dm_hln
 from vol_eval.promotion import (
-    DM_CHECK_KEYS,
+    DM_PAIR_KEY,
+    PROMOTE_VERDICT,
     conditions_from_checks,
     sig_beats,
     verdict_from_conditions,
@@ -128,20 +129,11 @@ def split_conditions(
     dm_map = (
         cast("Mapping[str, Any]", dm) if isinstance(dm, Mapping) else cast("Mapping[str, Any]", {})
     )
-    for pair, check_key in DM_CHECK_KEYS:
-        entry = dm_map.get(pair)
-        checks[check_key] = sig_beats(entry, cfg.dm_alpha)
+    checks["net_beats_anchor"] = sig_beats(dm_map.get(DM_PAIR_KEY), cfg.dm_alpha)
     calm_guardrail, calm_ratio = _calm_guardrail(slices, cfg)
     checks["net_calm_guardrail"] = calm_guardrail
     conditions = conditions_from_checks(checks)
     return checks, conditions, news_zero_fraction, calm_ratio
-
-
-_PROMOTION_REASONS: dict[str, str] = {
-    "PROMOTE_NET": (
-        "net satisfies all MCS, DM-HLN and calm-regime guardrail conditions on both dev and lockbox"
-    ),
-}
 
 
 def _payload_map(value: object) -> Mapping[str, Any]:
@@ -166,9 +158,11 @@ def _verdict_reasons(
         reasons.append("dev OOF unavailable/empty")
     if not lock_ok:
         reasons.append("lockbox OOF unavailable/empty")
-    promotion_reason = _PROMOTION_REASONS.get(verdict)
-    if promotion_reason is not None:
-        reasons.append(promotion_reason)
+    if verdict == PROMOTE_VERDICT:
+        reasons.append(
+            "net satisfies all MCS, DM-HLN and calm-regime guardrail conditions "
+            "on both dev and lockbox"
+        )
         return reasons
     if not (dev_ok and lock_ok):
         reasons.append(
@@ -218,9 +212,9 @@ def compute_verdict(dev_eval: object, lockbox_eval: object) -> dict[str, Any]:
     }
 
 
-def _safe_dm(losses: dict[str, np.ndarray], a: str, b: str, horizon: int) -> dict[str, Any]:
+def _safe_dm(loss_a: np.ndarray, loss_b: np.ndarray, horizon: int) -> dict[str, Any]:
     try:
-        res = dm_hln_test(losses[a], losses[b], horizon=horizon)
+        res = dm_hln_test(loss_a, loss_b, horizon=horizon)
         return {"ok": True, **res.to_dict()}
     except Exception as exc:
         return {
@@ -229,7 +223,7 @@ def _safe_dm(losses: dict[str, np.ndarray], a: str, b: str, horizon: int) -> dic
             "mean_loss_diff": None,
             "p_value": None,
             "stat": None,
-            "n": losses[a].size,
+            "n": loss_a.size,
             "horizon": horizon,
         }
 
@@ -263,32 +257,28 @@ def _validate_and_predict(
 def _dm_tables(
     losses: dict[str, np.ndarray], cfg: RunConfig
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
-    dm: dict[str, dict[str, Any]] = {}
-    for a, b in DM_PAIRS:
-        if a in losses and b in losses:
-            dm[f"{a}_vs_{b}"] = _safe_dm(losses, a, b, cfg.dm_horizon)
+    """DM-HLN test (and rolling variant) of net loss minus anchor loss."""
+    net, anchor = losses["net"], losses["anchor"]
+    dm = {DM_PAIR_KEY: _safe_dm(net, anchor, cfg.dm_horizon)}
     rolling_dm: dict[str, Any] = {}
-    for a, b in DM_PAIRS:
-        if a in losses and b in losses and (losses[a].size >= 60):
-            rw = rolling_dm_hln(
-                losses[a],
-                losses[b],
-                window=min(252, losses[a].size // 2),
-                step=cfg.refit_step,
-                horizon=cfg.dm_horizon,
-            )
-            sig_frac = (
-                float(
-                    np.mean([r["p_value"] < cfg.dm_alpha and r["mean_loss_diff"] < 0 for r in rw])
-                )
-                if rw
-                else float("nan")
-            )
-            rolling_dm[f"{a}_vs_{b}"] = {
-                "n_windows": len(rw),
-                "fraction_significant_a_better": sig_frac,
-                "mean_stat": float(np.mean([r["stat"] for r in rw])) if rw else float("nan"),
-            }
+    if net.size >= 60:
+        rw = rolling_dm_hln(
+            net,
+            anchor,
+            window=min(252, net.size // 2),
+            step=cfg.refit_step,
+            horizon=cfg.dm_horizon,
+        )
+        sig_frac = (
+            float(np.mean([r["p_value"] < cfg.dm_alpha and r["mean_loss_diff"] < 0 for r in rw]))
+            if rw
+            else float("nan")
+        )
+        rolling_dm[DM_PAIR_KEY] = {
+            "n_windows": len(rw),
+            "fraction_significant_a_better": sig_frac,
+            "mean_stat": float(np.mean([r["stat"] for r in rw])) if rw else float("nan"),
+        }
     return (dm, rolling_dm)
 
 

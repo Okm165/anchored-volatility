@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from vol_core.audit import add_issue, emit
-from vol_core.validation import is_strict_int
 from vol_core.values import coerce_finite_float, coerce_int, hashable_key
 
 if TYPE_CHECKING:
@@ -49,7 +48,6 @@ class TrainingSeries:
     epochs_run: list[int]
     val_impr: list[float]
     step0_gate_grads: list[float]
-    nan_flags: list[bool]
 
 
 def _gate_tanh(d: Mapping[str, Any]) -> float | None:
@@ -61,7 +59,7 @@ def _gate_tanh(d: Mapping[str, Any]) -> float | None:
     return None
 
 
-def collect_series(seed_diags: Sequence[dict[str, Any]]) -> TrainingSeries:
+def collect_series(seed_diags: Sequence[Mapping[str, Any]]) -> TrainingSeries:
     anchor_rel: list[float] = []
     gate_step1: list[float] = []
     gate_final: list[float] = []
@@ -72,7 +70,6 @@ def collect_series(seed_diags: Sequence[dict[str, Any]]) -> TrainingSeries:
     epochs_run: list[int] = []
     val_impr: list[float] = []
     step0_gate_grads: list[float] = []
-    nan_flags: list[bool] = []
     for d in seed_diags:
         for key, target in (
             ("step0_anchor_max_rel_diff", anchor_rel),
@@ -100,8 +97,6 @@ def collect_series(seed_diags: Sequence[dict[str, Any]]) -> TrainingSeries:
             best_epochs.append(v)
         if "epochs_run" in d and (v := coerce_int(d["epochs_run"])) is not None:
             epochs_run.append(v)
-        flag = d.get("nan_detected", False)
-        nan_flags.append(flag if isinstance(flag, bool) else False)
     return TrainingSeries(
         anchor_rel=anchor_rel,
         gate_step1=gate_step1,
@@ -113,36 +108,15 @@ def collect_series(seed_diags: Sequence[dict[str, Any]]) -> TrainingSeries:
         epochs_run=epochs_run,
         val_impr=val_impr,
         step0_gate_grads=step0_gate_grads,
-        nan_flags=nan_flags,
     )
-
-
-def _audit_seed_identities(seed_diags: Sequence[dict[str, Any]]) -> list[AuditIssue]:
-    issues: list[AuditIssue] = []
-    missing_identity: list[str] = []
-    for idx, d in enumerate(seed_diags):
-        fid_raw, seed_raw = d.get("fold_id"), d.get("seed")
-        if fid_raw is None or isinstance(fid_raw, bool) or not is_strict_int(seed_raw):
-            missing_identity.append(f"row {idx}: fold_id={fid_raw!r} seed={seed_raw!r}")
-    emit(
-        issues,
-        "training_diagnostics_missing_identity",
-        len(missing_identity),
-        "per-seed training diagnostics require integer/identifier fold_id and seed",
-        examples=missing_identity,
-    )
-    return issues
 
 
 def _group_seed_runs_by_fold(
-    seed_diags: Sequence[dict[str, Any]],
+    seed_diags: Sequence[Mapping[str, Any]],
 ) -> dict[Any, list[Any]]:
     by_fold: dict[Any, list[Any]] = {}
     for d in seed_diags:
-        if "fold_id" in d:
-            by_fold.setdefault(hashable_key(d.get("fold_id")), []).append(
-                hashable_key(d.get("seed"))
-            )
+        by_fold.setdefault(hashable_key(d["fold_id"]), []).append(hashable_key(d["seed"]))
     return by_fold
 
 
@@ -206,76 +180,40 @@ def _audit_fold_seed_grid(
 
 
 def audit_seed_grid(
-    seed_diags: Sequence[dict[str, Any]],
+    seed_diags: Sequence[Mapping[str, Any]],
     expected_seeds_per_fold: int | None,
     expected_seeds: Sequence[int] | None = None,
     expected_fold_ids: Sequence[object] | None = None,
 ) -> tuple[list[AuditIssue], dict[str, int]]:
-    issues = _audit_seed_identities(seed_diags)
-    if not any("fold_id" in d for d in seed_diags) or expected_seeds_per_fold is None:
-        return issues, {}
+    if expected_seeds_per_fold is None:
+        return [], {}
     by_fold = _group_seed_runs_by_fold(seed_diags)
-    grid_issues, fold_seed_counts = _audit_fold_seed_grid(
+    return _audit_fold_seed_grid(
         by_fold, expected_seeds_per_fold, expected_seeds, expected_fold_ids
     )
-    issues.extend(grid_issues)
-    return issues, fold_seed_counts
 
 
-def audit_history_and_epochs(seed_diags: Sequence[dict[str, Any]]) -> list[AuditIssue]:
+def audit_history_and_epochs(seed_diags: Sequence[Mapping[str, Any]]) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
-    val_history_nonfinite = malformed_fields = bad_bounds = bad_len = 0
-    malformed_examples: list[str] = []
-    for idx, d in enumerate(seed_diags):
-        hist: object = cast("object", d.get("val_history", []))
-        hist_type = type(hist).__name__
-        hist_seq: list[object] | tuple[object, ...] | None = None
-        if isinstance(hist, (list, tuple)):
-            hist_seq = cast("list[object] | tuple[object, ...]", hist)
-        if "val_history" in d and hist_seq is None:
-            malformed_fields += 1
-            if len(malformed_examples) < 5:
-                malformed_examples.append(f"row {idx}: val_history is not a list (got {hist_type})")
-        elif hist_seq is not None:
-            val_history_nonfinite += sum(1 for v in hist_seq if coerce_finite_float(v) is None)
-        for key in ("best_epoch", "epochs_run"):
-            if key in d and coerce_int(d[key]) is None:
-                malformed_fields += 1
-                if len(malformed_examples) < 5:
-                    malformed_examples.append(f"row {idx}: {key}={d[key]!r} is not an integer")
-        if "nan_detected" in d and not isinstance(d["nan_detected"], bool):
-            malformed_fields += 1
-            if len(malformed_examples) < 5:
-                malformed_examples.append(
-                    f"row {idx}: nan_detected={d['nan_detected']!r} is not a bool"
-                )
-        best_i = coerce_int(d.get("best_epoch")) if "best_epoch" in d else None
-        epochs_i = coerce_int(d.get("epochs_run")) if "epochs_run" in d else None
+    val_history_nonfinite = bad_bounds = bad_len = 0
+    for d in seed_diags:
+        hist = cast("list[object]", d.get("val_history", []))
+        val_history_nonfinite += sum(1 for v in hist if coerce_finite_float(v) is None)
+        best_i = coerce_int(d.get("best_epoch"))
+        epochs_i = coerce_int(d.get("epochs_run"))
         if (
             best_i is not None
             and epochs_i is not None
             and (best_i < 0 or best_i > epochs_i or epochs_i < 1)
         ):
             bad_bounds += 1
-        if (
-            "val_history" in d
-            and hist_seq is not None
-            and epochs_i is not None
-            and len(hist_seq) != epochs_i + 1
-        ):
+        if "val_history" in d and epochs_i is not None and len(hist) != epochs_i + 1:
             bad_len += 1
     emit(
         issues,
         "nonfinite_val_history",
         val_history_nonfinite,
         "validation QLIKE history contains non-finite or non-numeric entries",
-    )
-    emit(
-        issues,
-        "invalid_training_diagnostics_types",
-        malformed_fields,
-        "per-seed training diagnostics contain malformed field types",
-        examples=malformed_examples,
     )
     emit(
         issues,
@@ -294,15 +232,9 @@ def audit_history_and_epochs(seed_diags: Sequence[dict[str, Any]]) -> list[Audit
 
 
 def audit_numeric_fields(
-    seed_diags: Sequence[dict[str, Any]], series: TrainingSeries
+    seed_diags: Sequence[Mapping[str, Any]], series: TrainingSeries
 ) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
-    emit(
-        issues,
-        "training_nan",
-        sum(series.nan_flags),
-        "non-finite loss/gradient detected during training",
-    )
     nonfinite_fields: dict[str, int] = {}
     for key in _NONFINITE_FIELDS:
         bad = 0

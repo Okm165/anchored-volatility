@@ -225,7 +225,6 @@ def _run_split_evaluations(walk: WalkForwardResult, cfg: RunConfig) -> _SplitEva
         walk.oof,
         dev_eval,
         lockbox_eval,
-        training_audit,
         verdict,
         eta_half_width=cfg.eta_half_width,
         expected_seeds=cfg.seeds,
@@ -233,9 +232,6 @@ def _run_split_evaluations(walk: WalkForwardResult, cfg: RunConfig) -> _SplitEva
         lockbox_period=(cfg.lockbox_start, cfg.lockbox_end),
         fold_records=walk.fold_records,
         calm_degradation_max=cfg.calm_degradation_max,
-        mcs_config=cfg.mcs_config,
-        dm_alpha=cfg.dm_alpha,
-        dm_horizon=cfg.dm_horizon,
     )
     fold_isolation = audit_fold_isolation(
         walk.fold_records,

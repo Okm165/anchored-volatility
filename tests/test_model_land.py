@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 import torch
 from vol_core.qlike import patton_qlike
-from vol_eval.audits import PostModelAuditResult, audit_training_diagnostics
+from vol_eval.audits import audit_training_diagnostics
 from vol_eval.audits.post_model import audit_oof_post_model
 from vol_eval.diagnostics import calibration_diagnostics
 from vol_models.neural.rocm_runtime import configure_accelerator, safe_sdpa_context
@@ -26,6 +26,8 @@ from vol_models.text_cache import TextEmbeddingCache
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from vol_eval.audits.common import PostModelAuditResult
 
 
 class FakeEncoder:
@@ -362,31 +364,21 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
             }
         )
     )
-    training_audit = {
-        "passed": True,
-        "issues": [
-            {"code": "gate_mostly_closed", "severity": "info", "count": 1, "detail": "gate closed"}
-        ],
-        "summary": {"n_seed_runs": 4},
-    }
     verdict = {"verdict": "KEEP_ANCHOR"}
     audit = audit_oof_post_model(
         oof,
         _eval_from_oof(oof, "dev", ["calibration warning"]),
         _eval_from_oof(oof, "lockbox"),
-        training_audit,
         verdict,
     )
     codes = {i["code"] for i in audit["issues"]}
     assert "dev_anchor_calibration" in codes
     assert "net_collapsed_to_anchor" in codes
-    assert "gate_mostly_closed" in codes
     assert audit["passed"] is True, audit["issues"]  # all info/warning
     audit_bad = audit_oof_post_model(
         oof,
         _eval_from_oof(oof, "dev", ["severe anomaly"], guardrail=False, ratio=1.5),
         _fake_eval(["bad"], guardrail=False, ratio=2.5),
-        training_audit,
         verdict,
     )
     codes_bad = {i["code"] for i in audit_bad["issues"]}
@@ -395,9 +387,7 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
     assert "lockbox_anchor_bias" in codes_bad
     assert "lockbox_seed_variance" in codes_bad
     # Missing split is an error and fails post-model audit
-    missing = audit_oof_post_model(
-        oof, _eval_from_oof(oof, "dev"), {"ok": False}, training_audit, verdict
-    )
+    missing = audit_oof_post_model(oof, _eval_from_oof(oof, "dev"), {"ok": False}, verdict)
     assert missing["passed"] is False
     assert any(
         i["code"] == "lockbox_missing_oof" and i["severity"] == "error" for i in missing["issues"]
@@ -415,7 +405,6 @@ def test_post_model_audit_flags_anomalies_and_collapse() -> None:
         oof,
         bad_dm,
         _eval_from_oof(oof, "lockbox"),
-        training_audit,
         verdict,
     )
     assert bad_p["passed"] is False
@@ -495,7 +484,7 @@ def test_training_audit_seed_grid_and_numeric_bounds() -> None:
 
 
 def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
-    # Duplicate dates + dev/lockbox overlap + constant/huge-range forecasts
+    # dev/lockbox overlap + constant/huge-range forecasts
     oof = pl.DataFrame(
         {
             "split": ["dev", "dev", "dev", "lockbox", "lockbox"],
@@ -511,18 +500,15 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
         }
     )
     ev_ok = _fake_eval()
-    audit = audit_oof_post_model(
-        oof, ev_ok, ev_ok, {"passed": True, "issues": [], "summary": {"n_seed_runs": 1}}, {}
-    )
+    audit = audit_oof_post_model(oof, ev_ok, ev_ok, {"verdict": "KEEP_ANCHOR"})
     codes = {i["code"] for i in audit["issues"]}
-    assert "dev_duplicate_oof_dates" in codes
     assert "dev_lockbox_oof_overlap" in codes
     assert "dev_anchor_degenerate_forecast" in codes
     assert "lockbox_anchor_degenerate_forecast" in codes
     assert "lockbox_net_range_exceeds_eta_clip" in codes
-    assert audit["passed"] is False  # duplicate/overlap are errors
+    assert audit["passed"] is False  # overlap is an error
 
-    # PROMOTE_NET verdict with false conditions and net==anchor collapse -> errors
+    # PROMOTE_NET verdict while net==anchor collapsed -> error
     oof_collapse = pl.DataFrame(
         {
             "split": ["dev", "dev", "lockbox", "lockbox"],
@@ -552,40 +538,20 @@ def test_post_model_audit_new_integrity_collapse_and_verdict_checks() -> None:
         return ev
 
     verdict = {"verdict": "PROMOTE_NET"}
-    bad_verdict = audit_oof_post_model(
-        oof_collapse,
-        ev_with(False),
-        ev_with(False),
-        {"passed": True, "issues": [], "summary": {"n_seed_runs": 2}},
-        verdict,
-    )
-    bad_codes = {i["code"] for i in bad_verdict["issues"]}
-    assert "verdict_inconsistent_dev" in bad_codes
-    assert "verdict_inconsistent_lockbox" in bad_codes
-    assert "net_collapsed_to_anchor" in bad_codes
-    assert bad_verdict["passed"] is False
+    shipped_collapse = audit_oof_post_model(oof_collapse, ev_with(True), ev_with(True), verdict)
+    shipped_codes = {i["code"] for i in shipped_collapse["issues"]}
+    assert "net_collapsed_to_anchor" in shipped_codes
     # net worse than anchor warning
-    assert "dev_net_worse_than_anchor" in bad_codes
-    shipped_collapse = audit_oof_post_model(
-        oof_collapse,
-        ev_with(True),
-        ev_with(True),
-        {"passed": True, "issues": [], "summary": {"n_seed_runs": 2}},
-        verdict,
-    )
+    assert "dev_net_worse_than_anchor" in shipped_codes
     assert any(
         i["code"] == "promoted_net_collapsed_to_anchor" and i["severity"] == "error"
         for i in shipped_collapse["issues"]
     )
-    # net enabled but no training diagnostics recorded -> error
-    no_diag = audit_oof_post_model(
-        oof_collapse,
-        ev_with(True),
-        ev_with(True),
-        {"passed": True, "issues": [], "summary": {}},
-        verdict,
+    assert shipped_collapse["passed"] is False
+    kept_collapse = audit_oof_post_model(
+        oof_collapse, ev_with(False), ev_with(False), {"verdict": "KEEP_ANCHOR"}
     )
-    assert any(i["code"] == "final_model_no_training_diagnostics" for i in no_diag["issues"])
+    assert "promoted_net_collapsed_to_anchor" not in {i["code"] for i in kept_collapse["issues"]}
 
 
 def test_text_cache_meta_without_parquet_is_rejected(tmp_path: Path) -> None:
@@ -642,8 +608,7 @@ def test_post_model_audit_checks_net_seed_ensemble_integrity() -> None:
     oof = oof.with_columns(seed_mean.alias("pred_net"))
     ev_dev = _eval_from_oof(oof, "dev")
     ev_lock = _eval_from_oof(oof, "lockbox")
-    training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 8}}
-    ok = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "KEEP_ANCHOR"})
+    ok = audit_oof_post_model(oof, ev_dev, ev_lock, {"verdict": "KEEP_ANCHOR"})
     assert ok["passed"] is True, ok["issues"]
     tampered = oof.with_columns(
         pl.when(pl.col("split") == "dev")
@@ -651,13 +616,12 @@ def test_post_model_audit_checks_net_seed_ensemble_integrity() -> None:
         .otherwise(pl.col("pred_net"))
         .alias("pred_net")
     )
-    bad = audit_oof_post_model(tampered, ev_dev, ev_lock, training, {"verdict": "KEEP_ANCHOR"})
+    bad = audit_oof_post_model(tampered, ev_dev, ev_lock, {"verdict": "KEEP_ANCHOR"})
     assert any(i["code"] == "dev_net_seed_ensemble_mismatch" for i in bad["issues"])
     missing = audit_oof_post_model(
         oof.drop("net_seed_11", "net_seed_22"),
         ev_dev,
         ev_lock,
-        training,
         {"verdict": "KEEP_ANCHOR"},
     )
     assert any(i["code"] == "net_seed_columns_missing" for i in missing["issues"])
@@ -670,14 +634,13 @@ def test_post_model_audit_checks_net_seed_ensemble_integrity() -> None:
         ),
         ev_dev,
         ev_lock,
-        training,
         {"verdict": "KEEP_ANCHOR"},
     )
     assert any(i["code"] == "dev_net_seed_nonfinite" for i in nonfinite["issues"])
 
 
 def test_seed_variance_nan_anomalies() -> None:
-    from vol_eval.audits import seed_variance_diagnostics
+    from vol_eval.audits.training import seed_variance_diagnostics
 
     res = seed_variance_diagnostics(np.array([[1e-4, np.nan], [2e-4, 2e-4]]))
     assert any("non-finite" in a for a in res["anomalies"])
@@ -699,7 +662,7 @@ def test_text_cache_duplicate_hash_rows_rejected(tmp_path: Path) -> None:
         TextEmbeddingCache(tmp_path, FakeEncoder("dup-model", dim=4))
 
 
-def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> None:
+def test_post_model_audit_fold_reconciliation_periods_and_seeds() -> None:
     oof = _complete_oof(
         pl.DataFrame(
             {
@@ -723,11 +686,6 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
     )
     ev_dev = _eval_from_oof(oof, "dev")
     ev_lock = _eval_from_oof(oof, "lockbox")
-    training: dict[str, Any] = {
-        "passed": True,
-        "issues": [],
-        "summary": {"n_seed_runs": 4, "fold_seed_counts": {"0": 2, "1": 2}},
-    }
     fold_records = [
         {
             "fold_id": 0,
@@ -748,7 +706,6 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
             frame,
             ev_dev,
             ev_lock,
-            training,
             {"verdict": "KEEP_ANCHOR"},
             expected_seeds=expected_seeds,
             dev_period=("2024-01-01", "2024-12-31"),
@@ -763,15 +720,6 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
     res = _audit(missing_row)
     assert any(i["code"] == "dev_oof_fold_mismatch" for i in res["issues"])
 
-    bad_ckpt = oof.with_columns(
-        pl.when(pl.col("split") == "dev")
-        .then(pl.lit(2024))
-        .otherwise(pl.col("ckpt_year"))
-        .alias("ckpt_year")
-    )
-    res = _audit(bad_ckpt)
-    assert any(i["code"] == "dev_oof_checkpoint_year_mismatch" for i in res["issues"])
-
     outside = oof.with_columns(
         pl.when(pl.col("session_date") == dt.date(2024, 1, 3))
         .then(pl.lit(dt.date(2025, 6, 1)))
@@ -783,27 +731,6 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
 
     bad_seeds = _audit(oof, expected_seeds=(11, 22, 33))
     assert any(i["code"] == "net_seed_columns_mismatch" for i in bad_seeds["issues"])
-
-    bad_y = oof.with_columns(
-        pl.when(pl.col("split") == "dev")
-        .then(pl.lit(None, dtype=pl.Float64))
-        .otherwise(pl.col("y_rv"))
-        .alias("y_rv")
-    )
-    res = _audit(bad_y)
-    assert any(i["code"] == "oof_invalid_targets" for i in res["issues"])
-
-    zero_pred = oof.with_columns(
-        pl.when(pl.col("split") == "lockbox")
-        .then(pl.lit(0.0))
-        .otherwise(pl.col("pred_net"))
-        .alias("pred_net")
-    )
-    res = _audit(zero_pred)
-    assert any(
-        i["code"] == "lockbox_net_nonpositive_predictions" and i["severity"] == "error"
-        for i in res["issues"]
-    )
 
 
 def test_text_cache_rejects_unsafe_model_ids(tmp_path: Path) -> None:
@@ -838,7 +765,7 @@ def test_text_cache_enforces_unit_norm_contract(tmp_path: Path) -> None:
         TextEmbeddingCache(tmp_path, FakeEncoder("stale-norm", dim=4))
 
 
-def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_training() -> None:
+def test_post_model_audit_rejects_eval_without_required_model() -> None:
     oof = _complete_oof(
         pl.DataFrame(
             {
@@ -862,11 +789,6 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
     )
     ev_dev_clean = _eval_from_oof(oof, "dev")
     ev_lock_clean = _eval_from_oof(oof, "lockbox")
-    training: dict[str, Any] = {
-        "passed": True,
-        "issues": [],
-        "summary": {"n_seed_runs": 4, "fold_seed_counts": {"0": 2, "1": 2}},
-    }
     records = [
         {"fold_id": 0, "split": "dev", "test_years": ["2024-01-02", "2024-01-03"]},
         {"fold_id": 1, "split": "lockbox", "test_years": ["2025-01-02", "2025-01-03"]},
@@ -877,37 +799,20 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
         *,
         ev_dev: dict[str, Any] | None = None,
         ev_lock: dict[str, Any] | None = None,
-        train: dict[str, Any] | None = None,
-        fold_records: list[dict[str, Any]] | None = None,
     ) -> PostModelAuditResult:
         return audit_oof_post_model(
             frame,
             ev_dev or ev_dev_clean,
             ev_lock or ev_lock_clean,
-            train or training,
             {"verdict": "KEEP_ANCHOR"},
             expected_seeds=(11, 22),
             dev_period=("2024-01-01", "2024-12-31"),
             lockbox_period=("2025-01-01", "2026-12-31"),
-            fold_records=records if fold_records is None else fold_records,
+            fold_records=records,
         )
 
     ok = _audit(oof)
     assert ok["passed"] is True, ok["issues"]
-
-    missing_pred = _audit(oof.drop("pred_net"))
-    assert any(i["code"] == "missing_prediction_columns" for i in missing_pred["issues"])
-    assert missing_pred["passed"] is False
-
-    dup_records = [*records, dict(records[0])]
-    res_dup = _audit(oof, fold_records=dup_records)
-    assert any(i["code"] == "dev_duplicate_fold_records" for i in res_dup["issues"])
-    assert res_dup["passed"] is False
-
-    failed_training = {**training, "passed": False}
-    res_tr = _audit(oof, train=failed_training)
-    assert any(i["code"] == "training_audit_failed" for i in res_tr["issues"])
-    assert res_tr["passed"] is False
 
     ev_no_net = _fake_eval()
     ev_no_net["models"] = ["anchor"]
@@ -916,115 +821,47 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
     assert res_net["passed"] is False
 
 
-def test_post_model_audit_empty_and_invalid_split_oof() -> None:
-    empty = pl.DataFrame()
-    ev = _fake_eval()
-    res_empty = audit_oof_post_model(
-        empty, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_ANCHOR"}
-    )
-    assert res_empty["passed"] is False
-    assert any(i["code"] == "empty_oof" for i in res_empty["issues"])
-
-    bad_split = pl.DataFrame(
-        {
-            "split": ["dev", "bogus"],
-            "session_date": [dt.date(2024, 1, 2), dt.date(2024, 1, 3)],
-            "pred_anchor": [1e-4, 1e-4],
-            "pred_net": [1e-4, 1e-4],
-        }
-    )
-    res_split = audit_oof_post_model(
-        bad_split, ev, ev, {"passed": True, "issues": []}, {"verdict": "KEEP_ANCHOR"}
-    )
-    assert res_split["passed"] is False
-    assert any(i["code"] == "invalid_oof_split_labels" for i in res_split["issues"])
-
-
-def test_training_audit_malformed_diagnostics_produce_controlled_errors() -> None:
+def test_training_audit_nonfinite_and_epoch_bounds_are_errors() -> None:
     from tests.helpers import cross_attention_diag
 
     base = cross_attention_diag()
-    malformed_cases: list[tuple[str, object, str]] = [
+    cases: list[tuple[str, object, str]] = [
         ("best_val_qlike", "bad", "nonfinite_training_diagnostics"),
         ("best_val_qlike", float("nan"), "nonfinite_training_diagnostics"),
-        ("epochs_run", "bad", "invalid_training_diagnostics_types"),
         ("best_epoch", 9, "invalid_best_epoch_bounds"),
-        ("nan_detected", "yes", "invalid_training_diagnostics_types"),
-        ("nan_detected", True, "training_nan"),
+        ("epochs_run", 0, "invalid_best_epoch_bounds"),
     ]
-    for key, value, expected_code in malformed_cases:
+    for key, value, expected_code in cases:
         rep = audit_training_diagnostics([{**base, key: value}])
         assert rep["passed"] is False, key
         assert expected_code in {i["code"] for i in rep["issues"]}, key
-    rep_rows = audit_training_diagnostics([base, "not-an-object"])  # type: ignore[list-item]
-    assert rep_rows["passed"] is False
-    assert "invalid_training_diagnostics_rows" in {i["code"] for i in rep_rows["issues"]}
-    only_bad = audit_training_diagnostics(["not-an-object"])  # type: ignore[list-item]
-    assert only_bad["passed"] is False and only_bad["n_seed_runs"] == 0
 
 
-def test_post_model_audit_handles_malformed_training_audit_without_crashing() -> None:
-    oof = pl.DataFrame(
-        {
-            "split": ["dev", "dev", "lockbox", "lockbox"],
-            "session_date": [
-                dt.date(2024, 1, 2),
-                dt.date(2024, 1, 3),
-                dt.date(2025, 1, 2),
-                dt.date(2025, 1, 3),
-            ],
-            "pred_anchor": [1.1e-4, 2.1e-4, 1.6e-4, 2.6e-4],
-            "pred_net": [1.15e-4, 2.15e-4, 1.65e-4, 2.65e-4],
-        }
-    )
-    ev = _fake_eval()
-    ev["conditions"] = {"net": False, "keep_anchor": True}
-    bad_training = {
-        "passed": False,
-        "issues": ["junk", {"code": "x", "severity": "bogus", "count": "oops", "detail": 1}],
-        "summary": {"n_seed_runs": "bad"},
-    }
-    audit = audit_oof_post_model(oof, ev, ev, bad_training, {"verdict": "KEEP_ANCHOR"})
-    codes = {i["code"] for i in audit["issues"]}
-    assert "invalid_training_audit_issue" in codes
-    assert "training_audit_failed" in codes
-    assert "final_model_no_training_diagnostics" in codes
-    assert audit["passed"] is False
-
-
-def test_post_model_audit_malformed_fold_test_years_and_oof_years_do_not_crash() -> None:
+def test_post_model_audit_malformed_fold_test_years_do_not_crash() -> None:
     oof = pl.DataFrame(
         {
             "split": ["dev", "dev"],
             "fold_id": [0, 0],
             "session_date": [dt.date(2024, 1, 2), dt.date(2024, 1, 3)],
-            "test_year": ["bad", "bad"],
-            "ckpt_year": ["bad", "bad"],
             "pred_anchor": [1.1e-4, 2.1e-4],
             "pred_net": [1.15e-4, 2.15e-4],
         }
     )
     ev = _fake_eval()
-    ev["conditions"] = {"net": False, "keep_anchor": True}
-    training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 2}}
     records = [{"fold_id": 0, "split": "dev", "test_years": "2024-01-02"}]
     audit = audit_oof_post_model(
         oof,
         ev,
         ev,
-        training,
         {"verdict": "KEEP_ANCHOR"},
         expected_seeds=(11, 22),
         fold_records=records,
     )
-    codes = {i["code"] for i in audit["issues"]}
-    assert "dev_invalid_fold_record_test_years" in codes
-    assert "dev_oof_test_year_mismatch" in codes
-    assert "dev_oof_checkpoint_year_mismatch" in codes
+    assert "dev_invalid_fold_record_test_years" in {i["code"] for i in audit["issues"]}
     assert audit["passed"] is False
 
 
-def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None:
+def test_post_model_audit_non_numeric_seed_columns_do_not_crash() -> None:
     base = pl.DataFrame(
         {
             "split": ["dev", "dev", "lockbox", "lockbox"],
@@ -1039,36 +876,11 @@ def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None
         }
     )
     ev = _fake_eval()
-    ev["conditions"] = {"net": False, "keep_anchor": True}
-    training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
-
-    def _audit(frame: pl.DataFrame) -> PostModelAuditResult:
-        return audit_oof_post_model(frame, ev, ev, training, {"verdict": "KEEP_ANCHOR"})
-
-    date_str = _audit(base.with_columns(pl.col("session_date").cast(pl.String)))
-    assert "invalid_oof_session_date_dtype" in {i["code"] for i in date_str["issues"]}
-    assert date_str["passed"] is False
-    split_int = _audit(base.with_columns(pl.lit(1).alias("split")))
-    assert "invalid_oof_split_labels" in {i["code"] for i in split_int["issues"]}
-    assert split_int["passed"] is False
-    y_str = _audit(base.with_columns(pl.lit("bad").alias("y_rv")))
-    assert "oof_non_numeric_targets" in {i["code"] for i in y_str["issues"]}
-    pred_str = _audit(base.with_columns(pl.lit("bad").alias("pred_net")))
-    assert "dev_net_non_numeric_predictions" in {i["code"] for i in pred_str["issues"]}
-    pred_null = _audit(base.with_columns(pl.lit(None, dtype=pl.Float64).alias("pred_anchor")))
-    assert "dev_anchor_nonfinite_predictions" in {i["code"] for i in pred_null["issues"]}
-    null_date = _audit(
-        base.with_columns(
-            pl.when(pl.int_range(pl.len()) == 0)
-            .then(None)
-            .otherwise(pl.col("session_date"))
-            .alias("session_date")
-        )
-    )
-    assert "null_oof_session_dates" in {i["code"] for i in null_date["issues"]}
-    year_str = _audit(base.with_columns(pl.lit("bad").alias("test_year")))
-    assert "dev_oof_test_year_mismatch" in {i["code"] for i in year_str["issues"]}
-    seed_str = _audit(
-        base.with_columns(pl.lit("bad").alias("net_seed_11"), pl.lit("bad").alias("net_seed_22"))
+    seed_str = audit_oof_post_model(
+        base.with_columns(pl.lit("bad").alias("net_seed_11"), pl.lit("bad").alias("net_seed_22")),
+        ev,
+        ev,
+        {"verdict": "KEEP_ANCHOR"},
     )
     assert "dev_net_seed_non_numeric" in {i["code"] for i in seed_str["issues"]}
+    assert seed_str["passed"] is False

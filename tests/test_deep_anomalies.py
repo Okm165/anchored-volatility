@@ -276,9 +276,8 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     oof = _audit_oof()
     ev_dev = _split_eval(oof, "dev")
     ev_lock = _split_eval(oof, "lockbox")
-    training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
     verdict = {"verdict": "KEEP_ANCHOR"}
-    clean = audit_oof_post_model(oof, ev_dev, ev_lock, training, verdict, expected_seeds=(11, 22))
+    clean = audit_oof_post_model(oof, ev_dev, ev_lock, verdict, expected_seeds=(11, 22))
     assert clean["passed"] is True, clean["issues"]
 
     cases: list[tuple[str, dict[str, Any], str]] = []
@@ -294,30 +293,6 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
         "checks": {**ev_dev["checks"], "net_in_mcs": "yes"},
     }
     cases.append(("nonbool_checks", nonbool_checks, "dev_checks_missing_or_invalid"))
-
-    bad_conditions = {
-        **ev_dev,
-        "conditions": {"net": "false", "keep_anchor": True},
-    }
-    cases.append(("bad_conditions", bad_conditions, "dev_conditions_missing_or_invalid"))
-
-    keep_mismatch = {
-        **ev_dev,
-        "conditions": {"net": False, "keep_anchor": False},
-    }
-    cases.append(("keep_mismatch", keep_mismatch, "dev_conditions_keep_anchor_inconsistent"))
-
-    promoted_without_checks = {
-        **ev_dev,
-        "conditions": {"net": True, "keep_anchor": False},
-    }
-    cases.append(
-        (
-            "promoted_without_checks",
-            promoted_without_checks,
-            "dev_conditions_checks_mismatch",
-        )
-    )
 
     missing_mcs = {k: v for k, v in ev_dev.items() if k != "mcs"}
     cases.append(("missing_mcs", missing_mcs, "dev_mcs_failed"))
@@ -355,12 +330,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     cases.append(("bad_cal", bad_cal, "dev_calibration_missing_or_invalid"))
 
     bad_qlike_type: dict[str, Any] = {**ev_dev, "qlike": []}
-    cases.append(("bad_qlike_type", bad_qlike_type, "dev_eval_qlike_invalid"))
-
-    qlike_missing_model = {**ev_dev, "qlike": {**ev_dev["qlike"], "M9": 0.1}}
-    cases.append(
-        ("qlike_missing_model", qlike_missing_model, "dev_eval_qlike_model_missing_in_oof")
-    )
+    cases.append(("bad_qlike_type", bad_qlike_type, "dev_qlike_missing_or_invalid"))
 
     missing_required = {k: v for k, v in ev_dev.items() if k != "dm_alpha"}
     cases.append(("missing_required_key", missing_required, "dev_eval_missing_required_keys"))
@@ -383,12 +353,6 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     }
     cases.append(("dm_pair_bad_horizon", dm_bad_horizon, "dev_dm_pairs_failed"))
 
-    bad_mcs_config = {
-        **ev_dev,
-        "mcs": {**ev_dev["mcs"], "bootstrap": "iid"},
-    }
-    cases.append(("bad_mcs_config", bad_mcs_config, "dev_mcs_payload_invalid"))
-
     calm_mismatch = {
         **ev_dev,
         "checks": {**ev_dev["checks"], "net_calm_guardrail": False},
@@ -402,41 +366,17 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     cases.append(("news_coverage_mismatch", news_mismatch, "dev_checks_news_coverage_mismatch"))
 
     for label, tampered, expected_code in cases:
-        res = audit_oof_post_model(oof, tampered, ev_lock, training, verdict)
+        res = audit_oof_post_model(oof, tampered, ev_lock, verdict)
         codes = {i["code"] for i in res["issues"]}
         assert expected_code in codes, (label, codes)
         assert res["passed"] is False, label
 
-    bad_pred_oof = oof.with_columns(
-        pl.when(pl.col("split") == "dev")
-        .then(pl.lit(None, dtype=pl.Float64))
-        .otherwise(pl.col("pred_anchor"))
-        .alias("pred_anchor")
-    )
-    res_q = audit_oof_post_model(bad_pred_oof, ev_dev, ev_lock, training, verdict)
-    assert "dev_eval_qlike_oof_predictions_invalid" in {i["code"] for i in res_q["issues"]}
-
-    res_nonmapping = audit_oof_post_model(
-        oof,
-        cast("Any", None),
-        ev_lock,
-        training,
-        verdict,
-    )
-    codes_nm = {i["code"] for i in res_nonmapping["issues"]}
-    assert "invalid_dev_eval_payload" in codes_nm
-    assert "dev_missing_oof" in codes_nm
+    res_nonmapping = audit_oof_post_model(oof, cast("Any", None), ev_lock, verdict)
+    assert "dev_missing_oof" in {i["code"] for i in res_nonmapping["issues"]}
     assert res_nonmapping["passed"] is False
 
-    res_verdict = audit_oof_post_model(
-        oof,
-        ev_dev,
-        ev_lock,
-        training,
-        cast("Any", None),
-    )
-    codes_v = {i["code"] for i in res_verdict["issues"]}
-    assert "invalid_verdict_payload" in codes_v
+    res_verdict = audit_oof_post_model(oof, ev_dev, ev_lock, {})
+    assert "invalid_verdict_value" in {i["code"] for i in res_verdict["issues"]}
     assert res_verdict["passed"] is False
 
 

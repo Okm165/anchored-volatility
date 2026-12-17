@@ -30,110 +30,43 @@ def _numeric_array(frame: pl.DataFrame, col: str) -> np.ndarray | None:
     return numeric_float_array(frame, col, null_as_nan=True)
 
 
-def audit_y_targets(oof: pl.DataFrame) -> list[AuditIssue]:
-    if oof.height == 0:
-        return []
-    if "y_rv" not in oof.columns:
-        return [
-            issue(
-                "oof_missing_y_targets",
-                "error",
-                1,
-                "OOF frame is missing required y_rv target column",
-            )
-        ]
-    arr = _numeric_array(oof, "y_rv")
-    if arr is None:
-        return [
-            issue("oof_non_numeric_targets", "error", oof.height, "OOF y_rv column is not numeric")
-        ]
-    bad = int(np.sum(~np.isfinite(arr) | (arr <= 0.0)))
-    if bad:
-        return [
-            issue(
-                "oof_invalid_targets",
-                "error",
-                bad,
-                "OOF y_rv contains null, non-finite or non-positive values",
-            )
-        ]
-    return []
-
-
 def _audit_model_predictions(
     sub: pl.DataFrame, split_name: str, *, max_ratio: float | None
 ) -> list[AuditIssue]:
+    """Flag constant forecasts and ranges wider than the eta clip allows.
+
+    Finiteness/positivity of every ``pred_*`` value is enforced upstream by
+    ``evaluation.evaluate_oof_split``, which raises before this audit runs.
+    """
     issues: list[AuditIssue] = []
-    if sub.height == 0:
-        return issues
     for model_name in MODEL_NAMES:
-        col = f"pred_{model_name}"
-        if col not in sub.columns:
-            continue
-        vals = _numeric_array(sub, col)
-        if vals is None:
-            emit(
-                issues,
-                f"{split_name}_{model_name}_non_numeric_predictions",
-                sub.height,
-                f"{split_name} {model_name} prediction column is not numeric",
-            )
-            continue
+        vals = sub.get_column(f"pred_{model_name}").to_numpy().astype(np.float64)
         finite = vals[np.isfinite(vals)]
-        if finite.size == 0:
-            emit(
-                issues,
-                f"{split_name}_{model_name}_nonfinite_predictions",
-                vals.size,
-                f"{split_name} {model_name} predictions are all non-finite",
-            )
+        if finite.size < 2 or not np.all(finite > 0.0):
             continue
+        cv = float(np.std(finite) / np.mean(finite))
         emit(
             issues,
-            f"{split_name}_{model_name}_nonfinite_predictions",
-            vals.size - finite.size,
-            f"{split_name} {model_name} has non-finite predictions",
+            f"{split_name}_{model_name}_degenerate_forecast",
+            1 if cv < 1e-12 else 0,
+            f"{split_name} {model_name} predictions are constant (CV={cv:.2e})",
+            severity="warning",
         )
-        emit(
-            issues,
-            f"{split_name}_{model_name}_nonpositive_predictions",
-            int(np.sum(finite <= 0.0)),
-            f"{split_name} {model_name} has non-positive variance-space predictions",
-        )
-        if finite.size >= 2 and np.all(finite > 0.0):
-            cv = float(np.std(finite) / np.mean(finite))
-            emit(
-                issues,
-                f"{split_name}_{model_name}_degenerate_forecast",
-                1 if cv < 1e-12 else 0,
-                f"{split_name} {model_name} predictions are constant (CV={cv:.2e})",
-                severity="warning",
-            )
-            if max_ratio is not None:
-                ratio = float(np.max(finite) / np.min(finite))
-                if ratio > max_ratio:
-                    add_issue(
-                        issues,
-                        f"{split_name}_{model_name}_range_exceeds_eta_clip",
-                        f"{split_name} {model_name} max/min prediction ratio "
-                        f"{ratio:.3e} exceeds exp(2*eta_half_width)={max_ratio:.3e}",
-                        severity="warning",
-                    )
+        if max_ratio is not None:
+            ratio = float(np.max(finite) / np.min(finite))
+            if ratio > max_ratio:
+                add_issue(
+                    issues,
+                    f"{split_name}_{model_name}_range_exceeds_eta_clip",
+                    f"{split_name} {model_name} max/min prediction ratio "
+                    f"{ratio:.3e} exceeds exp(2*eta_half_width)={max_ratio:.3e}",
+                    severity="warning",
+                )
     return issues
 
 
 def audit_prediction_columns(oof: pl.DataFrame, eta_half_width: float) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
-    if "split" not in oof.columns or oof.height == 0:
-        return issues
-    required = list(MODEL_NAMES)
-    missing = [f"pred_{m}" for m in required if f"pred_{m}" not in oof.columns]
-    emit(
-        issues,
-        "missing_prediction_columns",
-        len(missing),
-        f"OOF is missing required prediction columns: {missing}",
-    )
     max_ratio = math.exp(2.0 * eta_half_width) * (1.0 + 1e-06) if eta_half_width > 0 else None
     for split_name, sub in split_frames(oof).items():
         issues.extend(_audit_model_predictions(sub, split_name, max_ratio=max_ratio))

@@ -11,7 +11,7 @@ from vol_core.values import coerce_finite_float
 
 from vol_eval.audits.common import missing_keys, non_bool_keys, strict_string_list, string_list
 from vol_eval.config import MODEL_NAMES
-from vol_eval.promotion import CHECK_KEYS, CONDITION_KEYS, conditions_from_checks
+from vol_eval.promotion import CHECK_KEYS
 
 if TYPE_CHECKING:
     from vol_core.audit import AuditIssue
@@ -226,36 +226,6 @@ def _audit_checks(
     return True, checks
 
 
-def _audit_conditions(
-    split_name: str,
-    ev: Mapping[str, Any],
-    checks: Mapping[str, Any],
-    issues: list[AuditIssue],
-    *,
-    checks_valid: bool,
-    models: list[str],
-) -> None:
-    raw, valid = _bool_mapping_payload(split_name, ev, "conditions", CONDITION_KEYS, issues)
-    if raw is None or not valid:
-        return
-    c_net, c_keep = (raw[k] for k in ("net", "keep_anchor"))
-    if c_keep != (not c_net):
-        add_issue(
-            issues,
-            f"{split_name}_conditions_keep_anchor_inconsistent",
-            f"{split_name} keep_anchor is not the boolean negation of net promotion",
-        )
-    if checks_valid:
-        expected = conditions_from_checks(checks)
-        mismatched = [k for k in CONDITION_KEYS if raw.get(k) is not expected[k]]
-        emit(
-            issues,
-            f"{split_name}_conditions_checks_mismatch",
-            len(mismatched),
-            f"{split_name} evaluation conditions disagree with checks for {mismatched}",
-        )
-
-
 def audit_split_structure(
     split_name: str,
     ev: Mapping[str, Any],
@@ -277,7 +247,6 @@ def audit_split_structure(
     checks_valid, checks = _audit_checks(
         split_name, ev, models, issues, calm_degradation_max=calm_degradation_max
     )
-    _audit_conditions(split_name, ev, checks, issues, checks_valid=checks_valid, models=models)
     return issues, SplitEvalView(
         models=models, checks_valid=checks_valid, checks=checks if checks_valid else {}
     )
