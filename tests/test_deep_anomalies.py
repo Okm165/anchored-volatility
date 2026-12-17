@@ -450,6 +450,14 @@ def test_text_cache_encoder_dim_and_signature_strict_validation(tmp_path: Path) 
     assert ok_cache.dim == 4 and ok_cache.cache_signature == {"k": "v"}
 
 
+def test_dm_hln_ignores_roundoff_dispersion_relative_to_loss_scale() -> None:
+    loss_a = np.linspace(0.1, 1.0, 80)
+    noise = np.finfo(np.float64).eps * loss_a
+    loss_b = loss_a + np.where(np.arange(loss_a.size) % 2 == 0, noise, -noise)
+    res = dm_hln_test(loss_a, loss_b)
+    assert res.stat == 0.0 and res.p_value == 1.0 and res.lrv == 0.0
+
+
 def test_glm_zero_variance_columns_reduce_exactly_to_parent_model() -> None:
     rng = np.random.default_rng(42)
     x = rng.normal(size=(80, 4))

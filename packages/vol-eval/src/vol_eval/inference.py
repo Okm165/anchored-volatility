@@ -107,7 +107,8 @@ def dm_hln_test(
     if lrv < 0.0:
         lrv = gamma0
     scale_ref = float(np.max(np.abs(d))) if n > 0 else 0.0
-    noise_var_floor = (64.0 * float(np.finfo(np.float64).eps) * scale_ref) ** 2
+    loss_scale = max(float(np.max(np.abs(a))), float(np.max(np.abs(b))), scale_ref)
+    noise_var_floor = (64.0 * float(np.finfo(np.float64).eps) * loss_scale) ** 2
     hln_factor = math.sqrt((n + 1.0 - 2.0 * horizon + horizon * (horizon - 1.0) / n) / n)
     if hln_factor <= 0.0:
         raise ValueError(f"Non-positive HLN correction factor for n={n}, h={horizon}")
