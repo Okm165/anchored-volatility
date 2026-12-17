@@ -417,7 +417,14 @@ def prepare_from_bronze(
     source: str,
     now_utc: dt.datetime | None = None,
 ) -> PreparedArtifacts:
-    """Stage 1/2: validate bronze via Dataframely+QA, write silver, build & verify gold panel."""
+    """Stage 1/2: validate bronze via Dataframely+QA, write silver, build & verify gold panel.
+
+    Synthetic bronze is audited as of one week after ``cfg.synthetic_end`` so the
+    run is independent of the wall clock; live bronze defaults to the current time.
+    """
+    if now_utc is None and source == "synthetic":
+        as_of = dt.date.fromisoformat(cfg.synthetic_end) + dt.timedelta(days=7)
+        now_utc = dt.datetime.combine(as_of, dt.time(), tzinfo=UTC)
     inputs = load_bronze_inputs(root, cfg, now_utc)
     silver = run_silver_quality_gates(inputs, cfg)
     silver_paths = write_silver_frames(root, cfg.entity_id, silver)
