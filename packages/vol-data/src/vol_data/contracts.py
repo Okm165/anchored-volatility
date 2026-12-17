@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     import polars as pl
-    from vol_core.algebra import Result
+    from vol_core.result import Result
 
 
 class SourceMetadata(TypedDict):

@@ -785,7 +785,7 @@ def test_ingest_live_bronze_orchestration_with_mocked_adapters(
     """Exercise live ingestion through injected last-mile adapters + generic sink."""
     import vol_eval.pipeline as pipeline_mod
     import vol_eval.sources as sources_mod
-    from vol_core.algebra import Ok
+    from vol_core.result import Ok
     from vol_data.adapters import AlpacaCredentials
     from vol_data.calendar import session_frame
     from vol_data.quality import audit_bars, audit_cboe, audit_news

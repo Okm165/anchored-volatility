@@ -21,9 +21,6 @@ from vol_models.neural.anchored import (
 from vol_models.neural.training_data import PreparedTrainingData as _PreparedTrainingData
 from vol_models.neural.training_data import prepare_training_data as _prepare_training_data
 from vol_models.neural.training_data import set_seeds as _set_seeds
-from vol_models.neural.training_data import (
-    validate_training_arrays as _validate_arrays,  # noqa: F401  # pyright: ignore[reportUnusedImport]
-)
 
 if TYPE_CHECKING:
     from vol_models.exact_glm import FittedConvexQlike

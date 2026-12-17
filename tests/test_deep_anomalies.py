@@ -9,18 +9,12 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 import polars as pl
 import pytest
-from vol_core.algebra import (
-    AffineDecay,
-    AffineDecayMonoid,
-    ChanMoments,
-    ChanVarianceMonoid,
-    Err,
-)
 from vol_core.math_exact import (
     NormalizedDecayMonoid,
     bns_decompose,
     studentized_pdv_leverage,
 )
+from vol_core.result import Err
 from vol_data.adapters import (
     AlpacaBarsAdapter,
     AlpacaCredentials,
@@ -591,44 +585,15 @@ def _cast_any(value: dict[str, Any]) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Core algebra / causality / folds / preparation
+# Core math / causality / folds / preparation
 # ---------------------------------------------------------------------------
 
 
-def test_core_algebra_bns_entropy_and_diagnostic_edge_guards() -> None:
-    aff = AffineDecayMonoid()
-    step = AffineDecay(0.5, 1.0)
-    for bad in (
-        AffineDecay(float("nan"), 1.0),
-        AffineDecay(0.5, float("inf")),
-    ):
-        with pytest.raises(ValueError):
-            aff.combine(step, bad)
-    for args in (
-        (float("nan"), 1.0, 0.1),
-        (1.0, float("inf"), 0.1),
-        (1.0, 1.0, float("nan")),
-    ):
-        with pytest.raises(ValueError):
-            AffineDecayMonoid.from_event(*args)
-
-    chan = ChanVarianceMonoid()
-    obs = chan.from_observation(1.0)
-    with pytest.raises(ValueError):
-        chan.combine(obs, ChanMoments(1, float("nan"), 0.0))
-    with pytest.raises(ValueError):
-        chan.combine(obs, ChanMoments(1, 1.0, float("inf")))
-
+def test_core_math_bns_and_diagnostic_edge_guards() -> None:
     ndm = NormalizedDecayMonoid()
     # Replacing a valid field with NaN must be rejected.
     from vol_core.math_exact import NormDecayElem
 
-    for bad_count in (cast("Any", True), cast("Any", 1.5), -1):
-        with pytest.raises(ValueError, match="non-negative integers"):
-            chan.combine(obs, ChanMoments(bad_count, 1.0, 0.0))
-    for bad_obs in (cast("Any", True), float("nan"), float("inf")):
-        with pytest.raises(ValueError):
-            ChanVarianceMonoid.from_observation(bad_obs)
     for bad_eps in (-1e-9, float("nan"), float("inf"), cast("Any", False)):
         with pytest.raises(ValueError):
             studentized_pdv_leverage(
@@ -638,14 +603,6 @@ def test_core_algebra_bns_entropy_and_diagnostic_edge_guards() -> None:
             )
     with pytest.raises(ValueError):
         ndm.combine(ndm.empty, NormDecayElem(float("nan"), 0.0, 1.0, 1.0))
-    for args in (
-        (1.0, 0.0, 1.0),
-        (1.0, float("nan"), 1.0),
-        (float("inf"), 0.5, 1.0),
-        (1.0, 0.5, -0.1),
-    ):
-        with pytest.raises(ValueError):
-            NormalizedDecayMonoid.from_impulse(*args)
 
     with pytest.raises(ValueError, match="non-finite RV/BV/TQ"):
         bns_decompose(np.full(5, 1e200))

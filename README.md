@@ -53,7 +53,7 @@ eligibility. The fold-local convex GLM anchor provides the `M0` baseline.
 
 Implementation:
 [`packages/vol-models/src/vol_models/neural/`](packages/vol-models/src/vol_models/neural)
-(`anchored.py`, `layers.py`, `training.py`, `training_data.py`, `exact_net.py`).
+(`anchored.py`, `layers.py`, `training.py`, `training_data.py`).
 The architecture and training contract are pinned by
 [`tests/test_context_alignment.py`](tests/test_context_alignment.py).
 
@@ -210,7 +210,7 @@ Five packages with a strict one-way DAG (`vol-core` -> `vol-data` /
 .venv/bin/pytest -q -p no:tach
 ```
 
-Tests cover decay/SWAG algebra, BNS identity, QLIKE convexity/scale equivariance,
+Tests cover the decay monoid, BNS identity, QLIKE convexity/scale equivariance,
 strict cutoff buckets and most-recent-64 windows, exact
 `AnchoredNewsVolatilityNet` architecture invariants (PLR, QK-RMSNorm decayed
 cross-attention with zero-value sink, SwiGLU, TabM-mini `K=16` variance-space

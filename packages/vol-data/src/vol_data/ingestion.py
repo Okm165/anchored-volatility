@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from vol_core.algebra import Err, Ok, Result
+from vol_core.result import Err, Ok, Result
 
 from vol_data.contracts import (
     DataProvider,

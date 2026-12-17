@@ -20,9 +20,7 @@ class DmHlnResult:
     """Pairwise Diebold-Mariano result with Harvey-Leybourne-Newbold correction.
 
     ``d_t = L_{A,t} - L_{B,t}``; negative mean difference favors model A.
-    ``p_value`` respects the requested one- or two-sided ``alternative`` while
-    ``favors_a`` is a fixed two-sided 5% convenience flag for the standard
-    ``alternative='two-sided'`` test.
+    ``p_value`` respects the requested one- or two-sided ``alternative``.
     """
 
     n: int
@@ -33,10 +31,6 @@ class DmHlnResult:
     p_value: float
     hln_factor: float
     alternative: str
-
-    @property
-    def favors_a(self) -> bool:
-        return self.mean_loss_diff < 0.0 and self.p_value < 0.05
 
     def to_dict(self) -> dict[str, Any]:
         return {

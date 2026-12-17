@@ -12,13 +12,13 @@ import numpy as np
 import polars as pl
 import pytest
 import torch
-from vol_core.algebra import CausalRollingZ, Err, Ok
 from vol_core.math_exact import (
     BnsDecomposition,
     NormalizedDecayMonoid,
     NormDecayElem,
     bns_decompose,
 )
+from vol_core.result import Err, Ok
 from vol_data.adapters.alpaca_bars import parse_bar_rows
 from vol_data.calendar import UTC, session_schedule
 from vol_data.contracts import IngestRequest
@@ -482,7 +482,7 @@ def test_fit_m3_fold_materializes_window_before_test_headlines(
 
 
 # ---------------------------------------------------------------------------
-# Data QA / adapters / provider / algebra / causal gate / memory
+# Data QA / adapters / provider / causal gate / memory
 # ---------------------------------------------------------------------------
 
 
@@ -957,26 +957,3 @@ def test_audit_fold_seed_counts_and_missing_structure_are_errors() -> None:
         i["code"] == "verdict_inconsistent_with_conditions" and i["severity"] == "error"
         for i in res_v["issues"]
     )
-
-
-def test_causal_rolling_z_matches_trailing_swag_moments_and_ignores_future() -> None:
-    values = np.sin(np.linspace(0.0, 8.0, 80)) + 0.1 * np.arange(80)
-    roller = CausalRollingZ(window=25, min_history=5)
-    got = [roller.score_and_push(float(v)) for v in values]
-    for i, z in enumerate(got):
-        if i < 5:
-            assert z == 0.0
-            continue
-        tail = values[max(0, i - 25) : i]
-        std = float(np.std(tail))
-        expected = (float(values[i]) - float(np.mean(tail))) / std if std > 1e-8 else 0.0
-        assert z == pytest.approx(expected, rel=1e-10, abs=1e-10)
-    mutated = values.copy()
-    mutated[60:] += 100.0
-    roller2 = CausalRollingZ(window=25, min_history=5)
-    got2 = [roller2.score_and_push(float(v)) for v in mutated]
-    assert got[:60] == pytest.approx(got2[:60], rel=0.0, abs=1e-12)
-    with pytest.raises(ValueError):
-        CausalRollingZ(window=0)
-    with pytest.raises(ValueError, match="finite"):
-        CausalRollingZ().score_and_push(float("nan"))

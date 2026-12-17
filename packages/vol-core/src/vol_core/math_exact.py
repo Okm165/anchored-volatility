@@ -24,7 +24,6 @@ from typing import Final
 import numpy as np
 from scipy import stats
 
-from vol_core.algebra import MIN_DECAY_FACTOR, AffineDecay
 from vol_core.validation import is_finite_number, require_float
 
 MU_4_3: float = (2.0 ** (2.0 / 3.0)) * math.gamma(7.0 / 6.0) / math.gamma(0.5)
@@ -32,6 +31,9 @@ THETA_BNS: float = (math.pi / 2.0) ** 2 + math.pi - 5.0
 BNS_DEFAULT_ALPHA: Final[float] = 0.01
 BNS_DEFAULT_Z_THRESHOLD: Final[float] = float(stats.norm.ppf(1.0 - BNS_DEFAULT_ALPHA))
 _LOG_252: Final[float] = math.log(252.0)
+# IEEE-754 smallest positive normal binary64; saturates exact underflow of strictly
+# positive decay factors so monoid composition stays closed.
+MIN_DECAY_FACTOR: Final[float] = 2.2250738585072014e-308
 
 
 def log_daily_variance_from_annualized_vol(vol: float) -> float:
@@ -75,18 +77,13 @@ class NormDecayElem:
     element with ``w1 = 0`` carries no observations (the monoid identity is
     ``(1, 0, 0, 0)``).  The scalar accessors on a zero-mass element are
     explicitly totalized sentinels for defensive callers, not statistical
-    estimates; use :attr:`has_mass` before consuming them.
+    estimates.
     """
 
     a: float
     num: float
     w1: float
     w2: float
-
-    @property
-    def has_mass(self) -> bool:
-        """Return True iff the element contains at least one weighted observation."""
-        return self.w1 > 0.0
 
     @property
     def mean(self) -> float:
@@ -114,14 +111,11 @@ class NormalizedDecayMonoid:
 
     with identity ``(1, 0, 0, 0)``.  This is the semidirect-product monoid
     ``(R_{>0}, *) |x (R x R_{>=0} x R_{>=0})`` with action
-    ``a . (num, w1, w2) = (a*num, a*w1, a^2*w2)``; the affine composition law
-    ``(a2*a1, a2*b1 + b2)`` is recovered on the ``w1 = w2 = 0`` slice via
-    :meth:`project_affine`.  That slice is exactly the group of units of this
-    monoid (isomorphic to ``Aff^+(R)``), while any element with positive weight
-    mass is non-invertible because ``w1``/``w2`` can only accumulate under
-    composition.  The 4-tuple is therefore *not* isomorphic to the 2-tuple
-    affine group: the extra cumulative moments break invertibility, and the
-    operation is associative and non-commutative in exact arithmetic.
+    ``a . (num, w1, w2) = (a*num, a*w1, a^2*w2)``.  Its group of units is the
+    ``w1 = w2 = 0`` slice (the affine group ``Aff^+(R)``); any element with
+    positive weight mass is non-invertible because ``w1``/``w2`` only accumulate
+    under composition.  The operation is associative and non-commutative in
+    exact arithmetic.
 
     The normalized weights ``alpha_j = alpha_raw_j / w1`` sum to one from the
     first observation onward (zero warmup bias), so ``mean = num / w1`` is the
@@ -143,16 +137,6 @@ class NormalizedDecayMonoid:
     @property
     def empty(self) -> NormDecayElem:
         return NormDecayElem(1.0, 0.0, 0.0, 0.0)
-
-    @staticmethod
-    def project_affine(elem: NormDecayElem) -> AffineDecay:
-        """Monoid homomorphism to ``Aff^+(R)``: ``(a, num, w1, w2) -> (a, num)``.
-
-        The projection is onto because any ``(a, b)`` lifts to
-        ``NormDecayElem(a, b, 0.0, 0.0)``, and it restricts to an isomorphism on
-        the unit-group slice ``w1 = w2 = 0`` (a retraction onto the units).
-        """
-        return AffineDecay(a=elem.a, b=elem.num)
 
     def combine(self, first: NormDecayElem, second: NormDecayElem) -> NormDecayElem:
         if not all(
@@ -197,7 +181,7 @@ class NormalizedDecayMonoid:
         ``dt_days > 0`` uses the exact continuous-time weight ``1 - exp(-lambda*dt)``
         (with an ``expm1`` fallback when the gap is so small that ``exp`` rounds to
         one).  ``dt_days == 0`` is an impulse at the current instant and receives
-        unit weight, matching :meth:`from_impulse`.
+        unit weight.
         """
         value = require_float("value", value)
         half_life_days = require_float(
@@ -231,19 +215,6 @@ class NormalizedDecayMonoid:
         if not (math.isfinite(num) and math.isfinite(w2)):
             raise ValueError("NormalizedDecayMonoid observation overflowed.")
         return NormDecayElem(a=a, num=num, w1=w, w2=w2)
-
-    @staticmethod
-    def from_impulse(value: float, decay_factor: float, weight: float = 1.0) -> NormDecayElem:
-        value = require_float("value", value)
-        decay_factor = require_float(
-            "decay_factor", decay_factor, minimum=0.0, strictly_greater=True
-        )
-        weight = require_float("weight", weight, minimum=0.0)
-        num = weight * value
-        w2 = weight * weight
-        if not (math.isfinite(num) and math.isfinite(w2)):
-            raise ValueError("Impulse element overflowed.")
-        return NormDecayElem(a=decay_factor, num=num, w1=weight, w2=w2)
 
 
 def studentized_pdv_leverage(

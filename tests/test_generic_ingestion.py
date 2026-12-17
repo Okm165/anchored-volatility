@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import polars as pl
-from vol_core.algebra import Err, Ok
+from vol_core.result import Err, Ok
 from vol_data.adapters import DataSourceError
 from vol_data.contracts import DatasetSnapshot, IngestRequest
 from vol_data.ingestion import ingest_dataset

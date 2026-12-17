@@ -273,7 +273,7 @@ _CHECKLIST_SPEC: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "Fold-isolated Winsor/Z-score preprocessing fitted on inner train only",
             "Relative log-variance clipping centred on fold log-mean",
-            "Exact affine decay monoid and normalized decay monoid algebraic primitives",
+            "Exact normalized exponential-decay monoid primitives",
             "BNS C+J identity, strict pre-cutoff buckets and most-recent-64 causal text windows",
         ),
     ),

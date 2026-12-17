@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import polars as pl
-from vol_core.algebra import Err, Ok, Result
+from vol_core.result import Err, Ok, Result
 from vol_core.values import coerce_finite_float, coerce_utc_datetime
 
 from vol_data.adapters import (

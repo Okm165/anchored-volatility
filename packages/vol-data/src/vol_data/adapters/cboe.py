@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import polars as pl
-from vol_core.algebra import Err, Ok, Result
+from vol_core.result import Err, Ok, Result
 from vol_core.validation import require_float, require_int
 
 from vol_data.adapters.base import RETRYABLE_HTTP_STATUSES, is_transient_exception

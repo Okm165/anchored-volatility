@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 import pytest
 import torch
-from vol_core.algebra import Err, Ok
+from vol_core.result import Err, Ok
 from vol_data.adapters import (
     AlpacaBarsAdapter,
     AlpacaCredentials,

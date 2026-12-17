@@ -6,7 +6,7 @@ import datetime as dt
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
-from vol_core.algebra import Err
+from vol_core.result import Err
 from vol_data.adapters import (
     AlpacaBarsAdapter,
     AlpacaNewsAdapter,

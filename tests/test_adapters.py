@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import polars as pl
 import pytest
-from vol_core.algebra import Err, Ok
+from vol_core.result import Err, Ok
 from vol_data.adapters import (
     AlpacaBarsAdapter,
     AlpacaCredentials,

@@ -1,4 +1,4 @@
-"""Hypothesis property-based tests for monoids, SWAG, QLIKE, purged CV and DM-HLN."""
+"""Hypothesis property-based tests for the decay monoid, BNS, QLIKE and DM-HLN."""
 
 from __future__ import annotations
 
@@ -8,17 +8,9 @@ from typing import Any, cast
 import numpy as np
 import numpy.typing as npt
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from scipy import stats
-from vol_core.algebra import (
-    MIN_DECAY_FACTOR,
-    AffineDecay,
-    AffineDecayMonoid,
-    ChanMoments,
-    ChanVarianceMonoid,
-    SlidingMonoidQueue,
-)
 from vol_core.math_exact import (
     BNS_DEFAULT_ALPHA,
     BNS_DEFAULT_Z_THRESHOLD,
@@ -29,173 +21,12 @@ from vol_core.math_exact import (
     log_positive_ratio,
     studentized_pdv_leverage,
 )
-from vol_eval.folds import embargoed_inner_split, purged_embargoed_kfold
 from vol_eval.inference import dm_hln_test
 from vol_eval.losses import patton_qlike
 
 FINITE_FLOAT = st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False)
 POS_FLOAT = st.floats(min_value=1e-8, max_value=1e4, allow_nan=False, allow_infinity=False)
 UNIT_FLOAT = st.floats(min_value=1e-6, max_value=1.0, allow_nan=False, allow_infinity=False)
-
-
-# ---------------------------------------------------------------------------
-# AffineDecayMonoid
-# ---------------------------------------------------------------------------
-
-
-@settings(max_examples=200, deadline=None)
-@given(
-    a1=UNIT_FLOAT,
-    b1=FINITE_FLOAT,
-    a2=UNIT_FLOAT,
-    b2=FINITE_FLOAT,
-    a3=UNIT_FLOAT,
-    b3=FINITE_FLOAT,
-)
-def test_affine_decay_monoid_associative_identity(
-    a1: float, b1: float, a2: float, b2: float, a3: float, b3: float
-) -> None:
-    m = AffineDecayMonoid()
-    x = AffineDecay(a1, b1)
-    y = AffineDecay(a2, b2)
-    z = AffineDecay(a3, b3)
-    left = m.combine(m.combine(x, y), z)
-    right = m.combine(x, m.combine(y, z))
-    assert math.isclose(left.a, right.a, rel_tol=1e-14, abs_tol=1e-15)
-    assert math.isclose(left.b, right.b, rel_tol=1e-12, abs_tol=1e-12)
-    assert m.combine(m.empty, x) == x
-    assert m.combine(x, m.empty) == x
-
-
-def test_affine_decay_monoid_non_commutative_and_event() -> None:
-    m = AffineDecayMonoid()
-    x = AffineDecay(0.7, 1.0)
-    y = AffineDecay(0.4, -0.5)
-    assert m.combine(x, y) != m.combine(y, x)
-    # The orientation-preserving affine maps a > 0 form a non-abelian group.
-    inv = AffineDecay(a=1.0 / x.a, b=-x.b / x.a)
-    left = m.combine(x, inv)
-    right = m.combine(inv, x)
-    assert math.isclose(left.a, 1.0, rel_tol=1e-15)
-    assert math.isclose(left.b, 0.0, abs_tol=1e-15)
-    assert math.isclose(right.a, 1.0, rel_tol=1e-15)
-    assert math.isclose(right.b, 0.0, abs_tol=1e-15)
-    m = AffineDecayMonoid()
-    old_shock = AffineDecay(1.0, 1.0)
-    today_step = AffineDecayMonoid.from_event(
-        dt_seconds=3600.0, weight=1.0, decay_rate_per_sec=math.log(2) / 3600.0
-    )
-    forward = m.combine(old_shock, today_step)
-    backward = m.combine(today_step, old_shock)
-    assert not math.isclose(forward.b, backward.b, rel_tol=1e-6)
-    assert math.isclose(forward.b, 1.5, rel_tol=1e-12)
-    assert math.isclose(forward.a, 0.5, rel_tol=1e-12)
-    with pytest.raises(ValueError):
-        AffineDecayMonoid.from_event(-1.0, 1.0, 0.1)
-    with pytest.raises(ValueError):
-        m.combine(AffineDecay(0.0, 1.0), today_step)
-    # Extreme elapsed time underflows exp(-rate*dt) in IEEE-754; the monoid must
-    # remain closed with a strictly positive contraction factor.
-    tiny = AffineDecayMonoid.from_event(1e12, 2.0, 1.0)
-    assert tiny.a == MIN_DECAY_FACTOR and tiny.b == 2.0
-    assert m.combine(m.empty, tiny) == tiny
-    assert m.combine(tiny, m.empty) == tiny
-    with pytest.raises(ValueError, match="overflowed"):
-        m.combine(AffineDecay(1e200, 0.0), AffineDecay(1e200, 0.0))
-
-
-@settings(max_examples=200, deadline=None)
-@given(
-    a1=UNIT_FLOAT,
-    b1=FINITE_FLOAT,
-    a2=UNIT_FLOAT,
-    b2=FINITE_FLOAT,
-)
-def test_affine_decay_group_inverse_and_anti_homomorphism(
-    a1: float, b1: float, a2: float, b2: float
-) -> None:
-    m = AffineDecayMonoid()
-    x = AffineDecay(a1, b1)
-    y = AffineDecay(a2, b2)
-    # Cancellation in a*0 + ... scales with the intermediate magnitude |b|/a.
-    scale = max(1.0, abs(b1), abs(b2), abs(b1) / a1, abs(b2) / a2)
-    for product in (m.combine(x, m.inverse(x)), m.combine(m.inverse(x), x)):
-        assert math.isclose(product.a, 1.0, rel_tol=1e-13, abs_tol=1e-15)
-        assert abs(product.b) <= 1e-12 * scale
-    # Group inversion reverses the composition order: (x*y)^{-1} = y^{-1} * x^{-1}.
-    inv_product = m.inverse(m.combine(x, y))
-    reversed_inv = m.combine(m.inverse(y), m.inverse(x))
-    assert math.isclose(inv_product.a, reversed_inv.a, rel_tol=1e-13, abs_tol=1e-15)
-    assert math.isclose(inv_product.b, reversed_inv.b, rel_tol=1e-12, abs_tol=1e-12 * scale)
-    # Inverse of the identity is identity; overflow/non-finite elements are rejected.
-    assert m.inverse(m.empty) == m.empty
-    with pytest.raises(ValueError, match="overflowed"):
-        m.inverse(AffineDecay(5e-324, 1.0))
-
-
-@settings(max_examples=60, deadline=None)
-@given(
-    b1=FINITE_FLOAT,
-    b2=FINITE_FLOAT,
-    b3=FINITE_FLOAT,
-    r1=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
-    r2=st.floats(min_value=0.0, max_value=5.0, allow_nan=False, allow_infinity=False),
-)
-def test_swag_affine_monoid_preserves_noncommutative_order(
-    b1: float, b2: float, b3: float, r1: float, r2: float
-) -> None:
-    m = AffineDecayMonoid()
-    elems = [
-        AffineDecay(math.exp(-r1), b1),
-        AffineDecay(math.exp(-r2), b2),
-        AffineDecay(0.75, b3),
-    ]
-    q = SlidingMonoidQueue(m)
-    for e in elems:
-        q.push(e)
-    expected = m.empty
-    for e in elems:
-        expected = m.combine(expected, e)
-    got = q.query()
-    assert math.isclose(got.a, expected.a, rel_tol=1e-13, abs_tol=1e-15)
-    assert math.isclose(got.b, expected.b, rel_tol=1e-12, abs_tol=1e-12)
-    while elems:
-        assert q.pop() == elems[0]
-        elems = elems[1:]
-        expected = m.empty
-        for e in elems:
-            expected = m.combine(expected, e)
-        got = q.query()
-        assert math.isclose(got.a, expected.a, rel_tol=1e-13, abs_tol=1e-15)
-        assert math.isclose(got.b, expected.b, rel_tol=1e-12, abs_tol=1e-12)
-
-
-def test_affine_decay_one_parameter_subgroup_and_matrix_representation() -> None:
-    """Verify Aff^+(R) as upper-triangular matrices and the decay one-parameter subgroup."""
-    m = AffineDecayMonoid()
-    lam = math.log(2.0) / (6.0 * 3600.0)
-    dt1, dt2 = 1800.0, 5400.0
-    step1 = AffineDecayMonoid.from_event(dt1, 0.0, lam)
-    step2 = AffineDecayMonoid.from_event(dt2, 0.0, lam)
-    combined = m.combine(step1, step2)
-    direct = AffineDecayMonoid.from_event(dt1 + dt2, 0.0, lam)
-    # Decay maps form a one-parameter subgroup: D(t1) then D(t2) = D(t1+t2).
-    assert math.isclose(combined.a, direct.a, rel_tol=1e-14, abs_tol=1e-15)
-    assert math.isclose(combined.b, direct.b, rel_tol=1e-14, abs_tol=1e-15)
-
-    # Matrix representation: (a, b) <-> [[a, b], [0, 1]], composition is matrix product.
-    def mat(elem: AffineDecay) -> np.ndarray:
-        return np.array([[elem.a, elem.b], [0.0, 1.0]], dtype=np.float64)
-
-    x = AffineDecay(0.7, 1.25)
-    y = AffineDecay(0.4, -0.75)
-    assert np.allclose(mat(m.combine(x, y)), mat(y) @ mat(x), rtol=1e-14, atol=1e-15)
-    assert np.allclose(mat(m.inverse(x)), np.linalg.inv(mat(x)), rtol=1e-14, atol=1e-15)
-    # The subgroup is abelian on pure contractions, while full Aff^+(R) is non-abelian.
-    assert np.allclose(
-        mat(m.combine(step1, step2)), mat(m.combine(step2, step1)), rtol=1e-14, atol=1e-15
-    )
-    assert not np.allclose(mat(m.combine(x, y)), mat(m.combine(y, x)), rtol=1e-3, atol=1e-3)
 
 
 # ---------------------------------------------------------------------------
@@ -269,11 +100,9 @@ def test_normalized_decay_three_day_worked_trace() -> None:
     assert abs(left.w2 - right.w2) < 1e-18
 
 
-def test_normalized_decay_monoid_units_and_affine_projection() -> None:
+def test_normalized_decay_monoid_units_and_zero_mass_sentinels() -> None:
     m = NormalizedDecayMonoid()
-    aff = AffineDecayMonoid()
-    # The unit group of the 4-tuple monoid is exactly the w1=w2=0 slice and is
-    # isomorphic to Aff^+(R): (a, num, 0, 0) <-> (a, num).
+    # The unit group of the 4-tuple monoid is exactly the w1=w2=0 slice.
     for a, num in ((0.5, 2.0), (1.25, -3.0)):
         unit = NormDecayElem(a, num, 0.0, 0.0)
         inverse = NormDecayElem(1.0 / a, -num / a, 0.0, 0.0)
@@ -286,21 +115,9 @@ def test_normalized_decay_monoid_units_and_affine_projection() -> None:
     positive_mass = NormDecayElem(0.5, 0.0, 0.1, 0.01)
     assert m.combine(positive_mass, m.empty).w1 > 0.0
     assert m.combine(m.empty, positive_mass).w1 > 0.0
-    # Projection (a, num, w1, w2) -> (a, num) is a monoid homomorphism to the
-    # affine group law (the weights form the semidirect-product fibre), and the
-    # unit-group slice is the image of a section.
-    x = NormDecayElem(0.7, 1.5, 0.4, 0.16)
-    y = NormDecayElem(0.6, -0.2, 0.3, 0.09)
-    z = m.combine(x, y)
-    proj_z = aff.combine(m.project_affine(x), m.project_affine(y))
-    assert m.project_affine(z) == proj_z
-    unit = NormDecayElem(0.8, -1.25, 0.0, 0.0)
-    assert m.project_affine(unit) == AffineDecay(0.8, -1.25)
-    # Zero-mass accessors are explicit sentinels; has_mass distinguishes them.
-    assert not m.empty.has_mass
+    # Zero-mass accessors are explicit sentinels.
     assert m.empty.mean == 0.0
     assert m.empty.effective_std_scale == 1.0
-    assert m.from_regular_obs(2.5, half_life_days=3.0, dt_days=1.0).has_mass
 
 
 def test_normalized_decay_monoid_weighted_measure_equivalence_and_order() -> None:
@@ -351,34 +168,6 @@ def test_bns_positive_scale_homogeneity_and_z_invariance() -> None:
 
 
 def test_monoid_scalar_validation_and_extreme_log_helpers() -> None:
-    aff = AffineDecayMonoid()
-    step = AffineDecay(0.5, 1.0)
-    for bad in (
-        AffineDecay(cast("Any", True), 0.0),
-        AffineDecay(cast("Any", "0.5"), 0.0),
-        AffineDecay(0.5, cast("Any", "1.0")),
-        AffineDecay(cast("Any", None), 0.0),
-    ):
-        with pytest.raises(ValueError, match="finite"):
-            aff.combine(step, bad)
-    for args in (
-        (cast("Any", "1.0"), 1.0, 0.1),
-        (1.0, cast("Any", False), 0.1),
-        (1.0, 1.0, cast("Any", None)),
-    ):
-        with pytest.raises(ValueError, match="finite"):
-            AffineDecayMonoid.from_event(*args)
-
-    chan = ChanVarianceMonoid()
-    obs = chan.from_observation(1.0)
-    for bad_obs in (
-        ChanMoments(1, cast("Any", True), 0.0),
-        ChanMoments(1, cast("Any", "1.0"), 0.0),
-        ChanMoments(1, 1.0, cast("Any", None)),
-    ):
-        with pytest.raises(ValueError, match="finite"):
-            chan.combine(obs, bad_obs)
-
     ndm = NormalizedDecayMonoid()
     for bad_elem in (
         NormDecayElem(cast("Any", True), 0.0, 1.0, 1.0),
@@ -438,8 +227,6 @@ def test_normalized_decay_monoid_rejects_overflow() -> None:
     assert scaled_zero.a == 1e308 and scaled_zero.w2 == 0.0
     with pytest.raises(ValueError, match="overflowed"):
         m.combine(NormDecayElem(1.0, 0.0, 0.0, 1e308), NormDecayElem(1e200, 0.0, 0.0, 0.0))
-    with pytest.raises(ValueError, match="overflowed"):
-        NormalizedDecayMonoid.from_impulse(1e308, decay_factor=1.0, weight=2.0)
 
 
 def test_normalized_decay_mean_and_leverage_equivariance() -> None:
@@ -531,159 +318,6 @@ def test_bns_default_threshold_matches_gaussian_one_sided_alpha() -> None:
 
 
 # ---------------------------------------------------------------------------
-# ChanVarianceMonoid and SWAG
-# ---------------------------------------------------------------------------
-
-
-@settings(max_examples=150, deadline=None)
-@given(
-    values=st.lists(
-        st.floats(min_value=-1e5, max_value=1e5, allow_nan=False, allow_infinity=False),
-        min_size=0,
-        max_size=30,
-    )
-)
-def test_chan_variance_monoid_exact_vs_numpy(values: list[float]) -> None:
-    m = ChanVarianceMonoid()
-    acc: ChanMoments = m.empty
-    for v in values:
-        acc = m.combine(acc, ChanVarianceMonoid.from_observation(v))
-    if not values:
-        assert acc == m.empty
-        return
-    arr = np.asarray(values, dtype=np.float64)
-    assert acc.count == len(values)
-    assert math.isclose(acc.mean, float(np.mean(arr)), rel_tol=1e-9, abs_tol=1e-8)
-    assert math.isclose(acc.variance, float(np.var(arr)), rel_tol=1e-9, abs_tol=1e-7)
-
-
-@settings(max_examples=100, deadline=None)
-@given(
-    values=st.lists(
-        st.floats(min_value=-1e4, max_value=1e4, allow_nan=False, allow_infinity=False),
-        min_size=1,
-        max_size=20,
-    ),
-    shift=st.floats(min_value=-1e4, max_value=1e4, allow_nan=False, allow_infinity=False),
-    scale=st.floats(min_value=0.01, max_value=100.0, allow_nan=False, allow_infinity=False),
-)
-def test_chan_variance_monoid_translation_and_scale_equivariance(
-    values: list[float], shift: float, scale: float
-) -> None:
-    m = ChanVarianceMonoid()
-
-    def fold(xs: list[float]) -> ChanMoments:
-        acc = m.empty
-        for x in xs:
-            acc = m.combine(acc, ChanVarianceMonoid.from_observation(x))
-        return acc
-
-    base = fold(values)
-    shifted = fold([x + shift for x in values])
-    scaled = fold([scale * x for x in values])
-    assert math.isclose(shifted.mean, base.mean + shift, rel_tol=1e-10, abs_tol=1e-9)
-    assert math.isclose(shifted.m2, base.m2, rel_tol=1e-9, abs_tol=1e-9)
-    assert math.isclose(scaled.mean, base.mean * scale, rel_tol=1e-10, abs_tol=1e-9)
-    assert math.isclose(scaled.m2, base.m2 * scale * scale, rel_tol=1e-9, abs_tol=1e-9)
-    assert math.isclose(scaled.variance, base.variance * scale * scale, rel_tol=1e-9, abs_tol=1e-9)
-
-
-def test_chan_variance_monoid_rejects_nonfinite_composition() -> None:
-    m = ChanVarianceMonoid()
-    max_f = float(np.finfo(np.float64).max)
-    a = ChanMoments(1, max_f, 0.0)
-    b = ChanMoments(1, -max_f, 0.0)
-    with pytest.raises(ValueError, match="overflowed"):
-        m.combine(a, b)
-    with pytest.raises(ValueError, match="overflowed"):
-        m.combine(b, a)
-
-
-def test_chan_variance_monoid_commutative_associative() -> None:
-    m = ChanVarianceMonoid()
-    vals = [1e6 + 1.0, 1e6 + 2.0, 1e6 - 3.0, 1e6 + 4.5]
-    a = ChanVarianceMonoid.from_observation(vals[0])
-    b = ChanVarianceMonoid.from_observation(vals[1])
-    c = ChanVarianceMonoid.from_observation(vals[2])
-    d = ChanVarianceMonoid.from_observation(vals[3])
-    assert m.combine(a, b) == m.combine(b, a)
-    left = m.combine(m.combine(a, b), m.combine(c, d))
-    right = m.combine(a, m.combine(m.combine(b, c), d))
-    assert math.isclose(left.mean, right.mean, rel_tol=1e-12)
-    assert math.isclose(left.m2, right.m2, rel_tol=1e-10)
-    # Catastrophic cancellation stress: variance of 1e6+small values must be small (~8.25).
-    total = m.empty
-    for v in vals:
-        total = m.combine(total, ChanVarianceMonoid.from_observation(v))
-    assert math.isclose(total.variance, float(np.var(vals)), rel_tol=1e-12)
-    assert m.combine(m.empty, a) == a
-    assert m.combine(a, m.empty) == a
-    with pytest.raises(ValueError, match="non-negative"):
-        m.combine(a, ChanMoments(1, 1.0, -1e-3))
-
-
-@settings(max_examples=120, deadline=None)
-@given(
-    values=st.lists(FINITE_FLOAT, min_size=0, max_size=14),
-    hl=st.floats(min_value=0.5, max_value=50.0, allow_nan=False, allow_infinity=False),
-)
-def test_swag_normalized_decay_equals_brute_force(values: list[float], hl: float) -> None:
-    m = NormalizedDecayMonoid()
-    q: SlidingMonoidQueue[NormDecayElem] = SlidingMonoidQueue(m)
-    elems = [NormalizedDecayMonoid.from_regular_obs(v, hl, 1.0) for v in values]
-    for e in elems:
-        q.push(e)
-    assert len(q) == len(elems)
-    if not elems:
-        assert q.query() == m.empty
-    else:
-        agg0 = q.query()
-        brute0 = _fold(m, elems)
-        assert math.isclose(agg0.num, brute0.num, rel_tol=1e-13, abs_tol=1e-14)
-        assert math.isclose(agg0.w1, brute0.w1, rel_tol=1e-13, abs_tol=1e-14)
-        assert math.isclose(agg0.w2, brute0.w2, rel_tol=1e-13, abs_tol=1e-14)
-    remaining = list(elems)
-    while remaining:
-        agg = q.query()
-        brute = _fold(m, remaining)
-        assert math.isclose(agg.num, brute.num, rel_tol=1e-13, abs_tol=1e-14)
-        assert math.isclose(agg.w1, brute.w1, rel_tol=1e-13, abs_tol=1e-14)
-        assert math.isclose(agg.w2, brute.w2, rel_tol=1e-13, abs_tol=1e-14)
-        popped = q.pop()
-        assert popped == remaining.pop(0)
-        assert len(q) == len(remaining)
-    assert q.query() == m.empty
-    with pytest.raises(IndexError):
-        q.pop()
-
-
-def _fold(m: NormalizedDecayMonoid, elems: list[NormDecayElem]) -> NormDecayElem:
-    acc = m.empty
-    for e in elems:
-        acc = m.combine(acc, e)
-    return acc
-
-
-def test_swag_float_drift_vs_subtraction_window_style() -> None:
-    # SWAG aggregates combine without subtraction; associative fold matches direct sum.
-    m = NormalizedDecayMonoid()
-    elems = [
-        NormalizedDecayMonoid.from_regular_obs(float(i) * 0.001 - 0.5, 3.0, 1.0) for i in range(200)
-    ]
-    q: SlidingMonoidQueue[NormDecayElem] = SlidingMonoidQueue(m)
-    for i, e in enumerate(elems):
-        q.push(e)
-        if i >= 22:
-            q.pop()
-        window = elems[max(0, i - 21) : i + 1]
-        agg = q.query()
-        brute = _fold(m, window)
-        assert abs(agg.num - brute.num) <= 1e-14 * max(1.0, abs(brute.num))
-        assert abs(agg.w1 - brute.w1) <= 1e-14 * max(1.0, abs(brute.w1))
-        assert abs(agg.w2 - brute.w2) <= 1e-14 * max(1.0, abs(brute.w2))
-
-
-# ---------------------------------------------------------------------------
 # QLIKE
 # ---------------------------------------------------------------------------
 
@@ -737,51 +371,6 @@ def test_qlike_zero_at_truth_and_strict_minimum() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Purged / embargoed CV
-# ---------------------------------------------------------------------------
-
-
-@settings(max_examples=80, deadline=None)
-@given(
-    n=st.integers(min_value=40, max_value=100),
-    n_splits=st.integers(min_value=2, max_value=4),
-    horizon=st.integers(min_value=1, max_value=3),
-    lookback=st.integers(min_value=0, max_value=5),
-)
-def test_purged_embargoed_kfold_zero_overlap(
-    n: int, n_splits: int, horizon: int, lookback: int
-) -> None:
-    assume(n >= 40)
-    folds = purged_embargoed_kfold(n, n_splits, horizon=horizon, lookback=lookback)
-    all_test: list[int] = []
-    ours = np.arange(n)
-    for train_idx, test_idx in folds:
-        assert test_idx.size > 0 and train_idx.size > 0
-        assert len(set(train_idx.tolist()) & set(test_idx.tolist())) == 0
-        t0, t1 = int(test_idx.min()), int(test_idx.max()) + 1
-        # Contiguous test block
-        assert np.array_equal(test_idx, np.arange(t0, t1))
-        all_test.extend(test_idx.tolist())
-        purge_lo = max(0, t0 - (horizon - 1))
-        embargo_hi = min(n, t1 + (horizon + lookback - 1))
-        forbidden = np.arange(purge_lo, embargo_hi)
-        assert len(set(train_idx.tolist()) & set(forbidden.tolist())) == 0
-        assert np.all((train_idx < purge_lo) | (train_idx >= embargo_hi))
-        assert train_idx.size <= n - test_idx.size
-    assert sorted(all_test) == ours.tolist()
-
-
-def test_embargoed_inner_split_exact() -> None:
-    tr, emb, va = embargoed_inner_split(1000, val_days=200, embargo_days=22, min_train_days=252)
-    assert (tr[0], tr[-1], tr.size) == (0, 777, 778)
-    assert (emb[0], emb[-1], emb.size) == (778, 799, 22)
-    assert (va[0], va[-1], va.size) == (800, 999, 200)
-    assert len(set(tr) & set(emb)) == 0 and len(set(emb) & set(va)) == 0
-    with pytest.raises(ValueError):
-        embargoed_inner_split(300, val_days=100, embargo_days=22, min_train_days=252)
-
-
-# ---------------------------------------------------------------------------
 # DM-HLN
 # ---------------------------------------------------------------------------
 
@@ -806,7 +395,6 @@ def test_dm_hln_manual_formula() -> None:
         assert math.isclose(res.hln_factor, factor, rel_tol=1e-12)
         assert math.isclose(res.stat, stat, rel_tol=1e-12)
         assert math.isclose(res.p_value, p, rel_tol=1e-12)
-        assert res.favors_a is (res.mean_loss_diff < 0 and res.p_value < 0.05)
 
 
 def test_dm_hln_scale_invariant_and_degenerate() -> None:
@@ -826,12 +414,12 @@ def test_dm_hln_scale_invariant_and_degenerate() -> None:
     assert cpos.lrv == 0.0 and cpos.stat == 0.0 and cpos.p_value == 1.0
     czero = dm_hln_test(np.ones(30), np.ones(30))
     assert czero.stat == 0.0 and czero.p_value == 1.0
-    # Negative mean difference (A better) has negative stat and favors_a when significant.
+    # Negative mean difference (A better) has a negative, significant statistic.
     rng = np.random.default_rng(5)
     better = rng.normal(0.0, 0.1, size=150)
     worse = better + 0.1 + rng.normal(0.0, 0.02, size=150)
     res2 = dm_hln_test(better, worse)
-    assert res2.mean_loss_diff < 0 and res2.stat < 0 and res2.favors_a
+    assert res2.mean_loss_diff < 0 and res2.stat < 0 and res2.p_value < 0.05
 
 
 def test_dm_hln_rejects_bad_inputs() -> None:

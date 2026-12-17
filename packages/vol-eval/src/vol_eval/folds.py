@@ -6,9 +6,8 @@ import datetime as dt
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import polars as pl
-from vol_core.validation import is_strict_int, require_int
+from vol_core.validation import is_strict_int
 from vol_models.neural.text_config import chrono_checkpoint_year
 
 if TYPE_CHECKING:
@@ -253,62 +252,3 @@ def build_rolling_folds(
         skipped_dates=skipped_dates,
     )
     return folds, meta
-
-
-def embargoed_inner_split(
-    n_samples: int, *, val_days: int = 200, embargo_days: int = 22, min_train_days: int = 252
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Inner rolling split: train ``[0, cut)``, embargo ``[cut, cut+emb)``, val ``[cut+emb, n)``.
-
-    Returns ``(train_idx, embargo_idx, val_idx)``.  Raises if insufficient samples.
-    """
-    n_samples = require_int("n_samples", n_samples, minimum=1)
-    val_days = require_int("val_days", val_days, minimum=1)
-    embargo_days = require_int("embargo_days", embargo_days, minimum=0)
-    min_train_days = require_int("min_train_days", min_train_days, minimum=2)
-    cut = n_samples - val_days - embargo_days
-    if cut < min_train_days:
-        raise ValueError(
-            f"n_samples={n_samples} too small for min_train={min_train_days},"
-            f" embargo={embargo_days}, val={val_days}"
-        )
-    train_idx = np.arange(0, cut, dtype=np.int64)
-    embargo_idx = np.arange(cut, cut + embargo_days, dtype=np.int64)
-    val_idx = np.arange(cut + embargo_days, n_samples, dtype=np.int64)
-    return (train_idx, embargo_idx, val_idx)
-
-
-def purged_embargoed_kfold(
-    n_samples: int, n_splits: int = 5, *, horizon: int = 1, lookback: int = 0
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Contiguous K-fold CV with purge before and embargo after each test block.
-
-    For test block ``[t0, t1)`` (inclusive-exclusive index space):
-      * purge ``H - 1`` pre-test indices ``[t0 - H + 1, t0)``
-      * embargo ``H + L - 1`` post-test indices ``[t1, t1 + H + L - 1)``
-    where ``horizon=H`` and ``lookback=L``.  Indices are clipped to ``[0, n)``.
-    """
-    n_samples = require_int("n_samples", n_samples, minimum=2)
-    n_splits = require_int("n_splits", n_splits, minimum=2)
-    horizon = require_int("horizon", horizon, minimum=1)
-    lookback = require_int("lookback", lookback, minimum=0)
-    if n_splits > n_samples:
-        raise ValueError("n_splits must be in [2, n_samples]")
-    purge_pre = horizon - 1
-    embargo_post = horizon + lookback - 1
-    blocks = np.array_split(np.arange(n_samples, dtype=np.int64), n_splits)
-    folds: list[tuple[np.ndarray, np.ndarray]] = []
-    all_idx = np.arange(n_samples, dtype=np.int64)
-    for block in blocks:
-        if block.size == 0:
-            continue
-        t0, t1 = (int(block[0]), int(block[-1]) + 1)
-        blocked_lo = max(0, t0 - purge_pre)
-        blocked_hi = min(n_samples, t1 + embargo_post)
-        train_mask = (all_idx < blocked_lo) | (all_idx >= blocked_hi)
-        test_idx = block.copy()
-        train_idx = all_idx[train_mask]
-        if train_idx.size == 0:
-            raise ValueError(f"Fold [{t0},{t1}) leaves no training indices")
-        folds.append((train_idx, test_idx))
-    return folds

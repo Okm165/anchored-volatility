@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 import httpx
-from vol_core.algebra import Err, Ok, Result
+from vol_core.result import Err, Ok, Result
 from vol_core.validation import require_int
 
 from vol_data.calendar import UTC
