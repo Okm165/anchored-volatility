@@ -205,7 +205,7 @@ class AlpacaBarsAdapter:
         )
         require_float("AlpacaBarsAdapter.safety_lag_minutes", self.safety_lag_minutes, minimum=0.0)
         if self.rate_limiter is None:
-            self.rate_limiter = MonotonicRateLimiter(180)
+            self.rate_limiter = MonotonicRateLimiter(180, sleep=self.sleep)
         if self.client is None:
             from alpaca.data.historical.stock import StockHistoricalDataClient
 

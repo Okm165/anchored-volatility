@@ -42,6 +42,10 @@ class FixedClock:
         return self.value
 
 
+def _no_sleep(_seconds: float) -> None:
+    """Keep adapter rate limiting and backoff off the wall clock in tests."""
+
+
 def test_credentials_from_env_aliases_and_missing() -> None:
     assert isinstance(AlpacaCredentials.from_env({}), Err)
     res1 = AlpacaCredentials.from_env({"APCA_API_KEY_ID": "k", "APCA_API_SECRET_KEY": "s"})
@@ -107,6 +111,7 @@ def test_alpaca_bars_adapter_request_parsing_and_limits() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=client,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     start = dt.datetime(2024, 1, 2, 0, 0, tzinfo=dt.UTC)
@@ -150,7 +155,11 @@ def test_alpaca_bars_adapter_request_parsing_and_limits() -> None:
     # Naive provider timestamp -> Err
     bad_client = FakeBarClient([_bar(t0.replace(tzinfo=None), 1, 1, 1, 1, 1)])
     adapter_bad = AlpacaBarsAdapter(
-        credentials=AlpacaCredentials("k", "s"), client=bad_client, clock=FixedClock(now), retries=1
+        credentials=AlpacaCredentials("k", "s"),
+        client=bad_client,
+        clock=FixedClock(now),
+        retries=1,
+        sleep=_no_sleep,
     )
     res_bad = adapter_bad.fetch_bars(start, end)
     assert isinstance(res_bad, Err) and "naive" in res_bad.error.message.lower()
@@ -174,8 +183,8 @@ def test_alpaca_bars_adapter_403_actionable_and_chunking() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=fc,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=2,
-        sleep=lambda _: None,
     )
     res = adapter.fetch_bars(start, end)
     assert isinstance(res, Err)
@@ -197,6 +206,7 @@ def test_alpaca_bars_adapter_403_actionable_and_chunking() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=rc,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
         chunk_days=30,
     )
@@ -286,6 +296,7 @@ def test_alpaca_news_adapter_pagination_created_at_only_and_limits() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=client,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
         chunk_hours=24,
     )
@@ -335,6 +346,7 @@ def test_alpaca_news_adapter_pagination_created_at_only_and_limits() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=FakeNewsClient(bad_pages),
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res_bad = bad_adapter.fetch_news(start, end)
@@ -344,6 +356,7 @@ def test_alpaca_news_adapter_pagination_created_at_only_and_limits() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=FakeNewsClient([], loop_token=True),
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res_loop = loop_adapter.fetch_news(start, end)
@@ -353,6 +366,7 @@ def test_alpaca_news_adapter_pagination_created_at_only_and_limits() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=FakeNewsClient([]),
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res_empty = empty_adapter.fetch_news(start, end)
@@ -504,6 +518,7 @@ def test_alpaca_news_adapter_detects_multitoken_pagination_cycle() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=client,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res = adapter.fetch_news(
@@ -533,6 +548,7 @@ def test_alpaca_news_earliest_available_probe() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=client,
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res = adapter.earliest_available(
@@ -547,6 +563,7 @@ def test_alpaca_news_earliest_available_probe() -> None:
         credentials=AlpacaCredentials("k", "s"),
         client=FakeNewsClient([]),
         clock=FixedClock(now),
+        sleep=_no_sleep,
         retries=1,
     )
     res_empty = empty.earliest_available(

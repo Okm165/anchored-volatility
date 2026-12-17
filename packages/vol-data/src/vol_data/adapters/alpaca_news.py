@@ -87,7 +87,7 @@ class AlpacaNewsAdapter:
         )
         require_int("AlpacaNewsAdapter.page_limit", self.page_limit, minimum=1, maximum=50)
         if self.rate_limiter is None:
-            self.rate_limiter = MonotonicRateLimiter(180)
+            self.rate_limiter = MonotonicRateLimiter(180, sleep=self.sleep)
         if self.client is None:
             from alpaca.data.historical.news import NewsClient
 
