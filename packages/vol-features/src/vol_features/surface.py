@@ -56,11 +56,6 @@ def validate_surface_book(book: SurfaceBook) -> None:
                 f"surface_book[{session_date!r}] must be VolatilitySurfacePoint, "
                 f"got {type(point).__name__}"
             )
-        # Revalidate in case a caller mutated the slots via object.__setattr__.
-        for field_name in ("near_vol", "term_vol", "vol_of_vol", "tail_skew"):
-            require_optional_float(
-                f"VolatilitySurfacePoint.{field_name}", getattr(point, field_name)
-            )
 
 
 def lagged_surface_point(book: SurfaceBook, prev_date: dt.date | None) -> VolatilitySurfacePoint:

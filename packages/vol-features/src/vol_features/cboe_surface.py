@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from vol_core.validation import missing_columns, require_date, require_optional_float
+from vol_core.validation import missing_columns, require_date
 
 from vol_features.surface import VolatilitySurfacePoint
 
@@ -33,10 +33,10 @@ def cboe_frame_to_surface_book(cboe: pl.DataFrame) -> dict[dt.date, VolatilitySu
         if session_date in book:
             raise ValueError(f"cboe frame contains duplicate session_date: {session_date}")
         book[session_date] = VolatilitySurfacePoint(
-            near_vol=require_optional_float("vix_close", row.get("vix_close")),
-            term_vol=require_optional_float("vix3m_close", row.get("vix3m_close")),
-            vol_of_vol=require_optional_float("vvix_close", row.get("vvix_close")),
-            tail_skew=require_optional_float("skew_close", row.get("skew_close")),
+            near_vol=row.get("vix_close"),
+            term_vol=row.get("vix3m_close"),
+            vol_of_vol=row.get("vvix_close"),
+            tail_skew=row.get("skew_close"),
         )
     return book
 
