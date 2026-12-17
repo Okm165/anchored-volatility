@@ -219,7 +219,11 @@ def test_glm_exact_gradient_and_scale_equivariance() -> None:
         q_c = patton_qlike(c * y, pred_c)
         assert np.allclose(pred_c, c * pred, rtol=1e-5, atol=1e-15)
         assert np.allclose(q_c, q_base, rtol=1e-5, atol=1e-8)
-        assert np.array_equal(np.argsort(q_c), np.argsort(q_base))
+        # Loss ranking is preserved wherever neighbours are separated beyond
+        # optimizer tolerance; near-ties may legitimately swap across fits.
+        order = np.argsort(q_base)
+        separated = np.diff(q_base[order]) > 1e-3 * q_base[order][1:]
+        assert separated.any() and np.all(np.diff(q_c[order])[separated] > 0.0)
         assert fit_c.eta_ref == pytest.approx(fit.eta_ref + math.log(c), rel=1e-12)
         assert fit_c.beta[0] == pytest.approx(fit.beta[0] + math.log(c), abs=1e-3)
         assert np.allclose(fit_c.beta[1:], fit.beta[1:], atol=5e-3)
