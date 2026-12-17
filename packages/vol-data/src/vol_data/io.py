@@ -123,27 +123,23 @@ def write_parquet_atomic(
     return sha256_file(path)
 
 
+def read_sha256_manifest(path: Path) -> dict[str, str]:
+    """Strictly read a ``sha256sums.json`` string mapping; a missing file is empty.
+
+    Unreadable JSON, duplicate keys, a non-object payload, or non-string keys or
+    values raise ``ValueError`` so a corrupt manifest is never mistaken for empty.
+    """
+    if not path.exists():
+        return {}
+    raw = _read_manifest_object(path)
+    if any(not isinstance(k, str) or not isinstance(v, str) for k, v in raw.items()):
+        raise ValueError(f"Malformed SHA-256 manifest {path}: expected string mapping")
+    return cast("dict[str, str]", raw)
+
+
 def update_sha256_manifest(path: Path, entries: Mapping[str, str]) -> dict[str, str]:
     """Merge entries into ``sha256sums.json`` deterministically."""
-    existing: dict[str, str] = {}
-    if path.exists():
-        try:
-            loaded: object = json.loads(path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            raise ValueError(f"Cannot read SHA-256 manifest {path}: {exc}") from exc
-        if not isinstance(loaded, dict):
-            raise ValueError(f"Malformed SHA-256 manifest {path}: expected string mapping")
-        loaded_map = cast("dict[object, object]", loaded)
-        if any(not isinstance(k, str) or not isinstance(v, str) for k, v in loaded_map.items()):
-            raise ValueError(f"Malformed SHA-256 manifest {path}: expected string mapping")
-        existing = {
-            k: v for k, v in loaded_map.items() if isinstance(k, str) and isinstance(v, str)
-        }
-    merged = dict(existing)
-    merged.update(entries)
-    ordered = dict(sorted(merged.items()))
-    write_json_atomic(path, ordered)
-    return ordered
+    return write_sha256_manifest_exact(path, {**read_sha256_manifest(path), **entries})
 
 
 def write_sha256_manifest_exact(path: Path, entries: Mapping[str, str]) -> dict[str, str]:

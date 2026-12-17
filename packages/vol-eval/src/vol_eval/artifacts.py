@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import shutil
 from collections.abc import Mapping
@@ -14,10 +13,12 @@ import polars as pl
 from vol_core.values import json_safe
 from vol_data.io import (
     LakePaths,
+    read_sha256_manifest,
     sha256_file,
     validate_relative_posix_path,
     write_json_atomic,
     write_parquet_atomic,
+    write_sha256_manifest_exact,
 )
 
 from vol_eval.audits import audit_training_diagnostics
@@ -137,25 +138,13 @@ def _write_artifact_manifest(
         json_safe({"run_id": manifest["run_id"], "files": artifact_hashes}),
     )
     global_manifest_path = LakePaths(root).artifacts / "sha256sums.json"
-    existing_global: dict[str, str] = {}
-    if global_manifest_path.exists():
-        try:
-            loaded_global = json.loads(global_manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded_global, dict):
-                existing_global = {
-                    k: cast("str", v)
-                    for k, v in cast("dict[object, object]", loaded_global).items()
-                    if isinstance(k, str)
-                }
-        except Exception as exc:
-            raise PipelineError(f"Cannot read artifacts SHA-256 manifest: {exc}") from exc
+    try:
+        existing_global = read_sha256_manifest(global_manifest_path)
+    except ValueError as exc:
+        raise PipelineError(f"Cannot read artifacts SHA-256 manifest: {exc}") from exc
     run_prefix = str(out_dir.relative_to(root)).rstrip("/") + "/"
-    existing_global = {k: v for k, v in existing_global.items() if not k.startswith(run_prefix)}
-    existing_global.update(artifact_hashes)
-    write_json_atomic(
-        global_manifest_path,
-        json_safe(dict(sorted(existing_global.items()))),
-    )
+    kept = {k: v for k, v in existing_global.items() if not k.startswith(run_prefix)}
+    write_sha256_manifest_exact(global_manifest_path, {**kept, **artifact_hashes})
     write_json_atomic(
         LakePaths(root).artifacts / "latest.json",
         json_safe(

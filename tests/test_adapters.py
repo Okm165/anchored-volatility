@@ -22,6 +22,7 @@ from vol_data.adapters import (
 )
 from vol_data.io import (
     dataframe_content_sha256,
+    read_sha256_manifest,
     sha256_file,
     update_sha256_manifest,
     write_json_atomic,
@@ -724,3 +725,14 @@ def test_cboe_adapter_retries_transient_http_and_rejects_all_null() -> None:
     bad["VIX"] = b"DATE,OPEN,HIGH,LOW,CLOSE\n01/02/2024,,,,,\n"
     bad_parsed = parse_cboe_csvs(bad)
     assert isinstance(bad_parsed, Err) and "no valid vix_close" in bad_parsed.error.message
+
+
+def test_read_sha256_manifest_is_strict(tmp_path: Path) -> None:
+    path = tmp_path / "sha256sums.json"
+    assert read_sha256_manifest(path) == {}
+    path.write_text('{"b": "2", "a": "1"}', encoding="utf-8")
+    assert read_sha256_manifest(path) == {"b": "2", "a": "1"}
+    for corrupt in ("{not json", "[]", '{"a": 1}', '{"a": "1", "a": "2"}'):
+        path.write_text(corrupt, encoding="utf-8")
+        with pytest.raises(ValueError):
+            read_sha256_manifest(path)

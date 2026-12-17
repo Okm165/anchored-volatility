@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from vol_data.contracts import DatasetSnapshot, SourceMetadata, validate_entity_id
 from vol_data.io import (
     LakePaths,
+    read_sha256_manifest,
     validate_relative_posix_path,
     write_bytes_atomic,
     write_json_atomic,
@@ -223,19 +223,11 @@ def write_bronze_snapshot(
     }
     for rel, payload in validated_raw:
         entries[rel] = write_bytes_atomic(root / rel, payload)
-    old_raw_entries: dict[str, str] = {}
-    if b["sha"].is_file():
-        try:
-            loaded_raw: object = json.loads(b["sha"].read_text(encoding="utf-8"))
-            if isinstance(loaded_raw, dict):
-                loaded_old = cast("dict[object, object]", loaded_raw)
-                old_raw_entries = {
-                    str(k): str(v)
-                    for k, v in loaded_old.items()
-                    if str(k).startswith("data/bronze/")
-                }
-        except Exception:
-            old_raw_entries = {}
+    old_raw_entries = {
+        rel: digest
+        for rel, digest in read_sha256_manifest(b["sha"]).items()
+        if rel.startswith("data/bronze/")
+    }
     stale_raw = sorted(set(old_raw_entries) - set(entries) - set(_reserved_paths(reserved, chosen)))
     write_sha256_manifest_exact(b["sha"], entries)
     for rel in stale_raw:
