@@ -18,6 +18,7 @@ from vol_core.math_exact import (
     NormDecayElem,
     bns_decompose,
 )
+from vol_core.qlike import patton_qlike
 from vol_core.result import Err, Ok
 from vol_data.adapters.alpaca_bars import parse_bar_rows
 from vol_data.calendar import UTC, session_schedule
@@ -29,7 +30,6 @@ from vol_eval.audits import audit_oof_post_model
 from vol_eval.causality_gate import assert_causal_prefix_invariance
 from vol_eval.config import RunConfig
 from vol_eval.folds import FoldSpec
-from vol_eval.losses import patton_qlike
 from vol_eval.walk_forward import fit_net_fold, load_encoder_for_year
 from vol_features.panel_builder import build_volatility_panel
 from vol_features.panel_schema import PanelConfig

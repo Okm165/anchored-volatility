@@ -17,9 +17,9 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import torch
+from vol_core.qlike import patton_qlike
 from vol_eval.config import RunConfig
 from vol_eval.folds import analysis_eligible_panel, build_rolling_folds
-from vol_eval.losses import patton_qlike
 from vol_eval.walk_forward_oof import feature_matrix
 from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.anchored import (

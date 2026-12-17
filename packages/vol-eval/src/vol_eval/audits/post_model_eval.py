@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import polars as pl
 from vol_core.audit import Severity, add_issue, issue
+from vol_core.qlike import patton_qlike
 from vol_core.validation import is_strict_int
 from vol_core.values import coerce_finite_float
 
 from vol_eval.audits.common import numeric_float_array, safe_int, string_list
 from vol_eval.audits.post_model_payload import audit_split_structure
 from vol_eval.audits.post_model_stats import audit_split_statistics
-from vol_eval.losses import patton_qlike
 from vol_eval.promotion import KEEP_VERDICT, PROMOTE_VERDICT, verdict_from_conditions
 
 if TYPE_CHECKING:

@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-
-from vol_eval.losses import patton_qlike
+from vol_core.qlike import patton_qlike
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

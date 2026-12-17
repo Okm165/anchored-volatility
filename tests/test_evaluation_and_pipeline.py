@@ -12,42 +12,31 @@ from typing import Any, cast
 import numpy as np
 import polars as pl
 import pytest
+from vol_core.qlike import patton_qlike
+from vol_core.values import canonical_json
 from vol_data.calendar import session_schedule
 from vol_eval.audits import (
     audit_training_diagnostics,
     seed_variance_diagnostics,
 )
+from vol_eval.config import MODEL_NAMES
 from vol_eval.diagnostics import (
     calibration_diagnostics,
     per_year_metrics,
     regime_slice_metrics,
 )
+from vol_eval.evaluation import compute_verdict, evaluate_oof_split
 from vol_eval.fold_audit import audit_fold_isolation
+from vol_eval.folds import build_rolling_folds
 from vol_eval.inference import model_confidence_set
-from vol_eval.losses import patton_qlike, qlike_loss_matrix
-from vol_eval.pipeline import (
-    MODEL_NAMES,
-    RunConfig,
-    build_rolling_folds,
-    canonical_json,
-    compute_verdict,
-    evaluate_oof_split,
-    run_end_to_end,
-)
+from vol_eval.pipeline import RunConfig, run_end_to_end
 
 # ---------------------------------------------------------------------------
 # QLIKE / MCS / slices / calibration
 # ---------------------------------------------------------------------------
 
 
-def test_qlike_loss_matrix_and_validation() -> None:
-    y = np.array([1e-4, 2e-4, 5e-4])
-    preds = {"anchor": y * 1.2, "net": y.copy()}
-    names, mat = qlike_loss_matrix(y, preds, ["net", "anchor"])
-    assert names == ["net", "anchor"]
-    assert mat.shape == (3, 2)
-    assert np.allclose(mat[:, 0], 0.0, atol=1e-15)
-    assert np.all(mat[:, 1:] > 0.0)
+def test_patton_qlike_input_validation() -> None:
     with pytest.raises(ValueError):
         patton_qlike(np.array([1.0]), np.array([0.0]))
     with pytest.raises(ValueError):

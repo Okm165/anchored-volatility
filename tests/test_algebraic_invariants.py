@@ -21,8 +21,8 @@ from vol_core.math_exact import (
     log_positive_ratio,
     studentized_pdv_leverage,
 )
+from vol_core.qlike import patton_qlike
 from vol_eval.inference import dm_hln_test
-from vol_eval.losses import patton_qlike
 
 FINITE_FLOAT = st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False)
 POS_FLOAT = st.floats(min_value=1e-8, max_value=1e4, allow_nan=False, allow_infinity=False)

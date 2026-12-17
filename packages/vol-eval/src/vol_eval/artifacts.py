@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import polars as pl
+from vol_core.qlike import patton_qlike
 from vol_core.values import json_safe
 from vol_data.io import (
     LakePaths,
@@ -30,7 +31,6 @@ from vol_eval.evaluation import (
     strip_split_eval_for_json,
 )
 from vol_eval.fold_audit import audit_fold_isolation
-from vol_eval.losses import patton_qlike
 from vol_eval.reforms import build_reforms_manifest
 
 if TYPE_CHECKING:

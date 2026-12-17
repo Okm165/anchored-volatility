@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 from vol_core.math_exact import MU_4_3, THETA_BNS, bns_decompose
-from vol_eval.losses import patton_qlike
+from vol_core.qlike import patton_qlike
 from vol_features.news_features import article_text
 from vol_models.exact_glm import (
     ConvexQlikeSpec,

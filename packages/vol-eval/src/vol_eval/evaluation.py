@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import polars as pl
+from vol_core.qlike import patton_qlike
 from vol_core.values import coerce_finite_float, json_safe
 
 from vol_eval.audits.training import seed_variance_diagnostics
 from vol_eval.config import DM_PAIRS, MODEL_NAMES, RunConfig
 from vol_eval.diagnostics import calibration_diagnostics, per_year_metrics, regime_slice_metrics
 from vol_eval.inference import dm_hln_test, model_confidence_set, rolling_dm_hln
-from vol_eval.losses import patton_qlike
 from vol_eval.promotion import (
     DM_CHECK_KEYS,
     conditions_from_checks,

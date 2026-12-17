@@ -14,6 +14,7 @@ from vol_core.math_exact import (
     bns_decompose,
     studentized_pdv_leverage,
 )
+from vol_core.qlike import patton_qlike
 from vol_core.result import Err
 from vol_data.adapters import (
     AlpacaBarsAdapter,
@@ -26,6 +27,7 @@ from vol_data.calendar import session_frame, session_schedule
 from vol_data.io import write_parquet_atomic
 from vol_data.lake import default_bronze_layout, gold_paths
 from vol_data.quality.cboe import longest_flat_run
+from vol_eval.audits.post_model import audit_oof_post_model
 from vol_eval.causality_gate import assert_causal_prefix_invariance
 from vol_eval.config import PipelineError, RunConfig
 from vol_eval.diagnostics import calibration_diagnostics
@@ -33,8 +35,6 @@ from vol_eval.evaluation import compute_verdict, evaluate_oof_split
 from vol_eval.fold_audit import audit_fold_isolation
 from vol_eval.folds import build_rolling_folds
 from vol_eval.inference import dm_hln_test, model_confidence_set, rolling_dm_hln
-from vol_eval.losses import patton_qlike
-from vol_eval.pipeline import audit_oof_post_model
 from vol_eval.preparation import load_verified_panel
 from vol_features.panel_schema import PANEL_SCHEMA
 from vol_models.exact_glm import (

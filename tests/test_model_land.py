@@ -10,10 +10,10 @@ import numpy as np
 import polars as pl
 import pytest
 import torch
+from vol_core.qlike import patton_qlike
 from vol_eval.audits import PostModelAuditResult, audit_training_diagnostics
+from vol_eval.audits.post_model import audit_oof_post_model
 from vol_eval.diagnostics import calibration_diagnostics
-from vol_eval.losses import patton_qlike
-from vol_eval.pipeline import audit_oof_post_model
 from vol_models.neural.rocm_runtime import configure_accelerator, safe_sdpa_context
 from vol_models.neural.text_backbone import (
     FrozenChronoBertEncoder,
