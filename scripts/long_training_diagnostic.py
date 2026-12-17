@@ -18,6 +18,7 @@ import numpy as np
 import polars as pl
 import torch
 from vol_core.qlike import patton_qlike
+from vol_data.io import write_text_atomic
 from vol_eval.config import RunConfig
 from vol_eval.folds import analysis_eligible_panel, build_rolling_folds
 from vol_eval.walk_forward_oof import feature_matrix
@@ -288,7 +289,8 @@ def main():
             ).parameters()
         )
     )
-    out_path.write_text(
+    write_text_atomic(
+        out_path,
         json.dumps(
             {
                 "max_epochs": args.max_epochs,
@@ -304,7 +306,7 @@ def main():
             },
             indent=2,
             default=float,
-        )
+        ),
     )
     print("done elapsed", round(time.time() - t_start, 1), "out", out_path)
 

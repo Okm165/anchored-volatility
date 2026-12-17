@@ -20,6 +20,7 @@ import numpy as np
 import polars as pl
 import torch
 from vol_core.qlike import patton_qlike
+from vol_data.io import write_text_atomic
 from vol_eval.config import RunConfig
 from vol_eval.folds import analysis_eligible_panel, build_rolling_folds
 from vol_eval.walk_forward_oof import feature_matrix
@@ -531,7 +532,8 @@ def main():
     # Save diagnostics json without arrays
     for rec in fold_results:
         rec.pop("_arrays", None)
-    (out_dir / "fold_diagnostics.json").write_text(
+    write_text_atomic(
+        out_dir / "fold_diagnostics.json",
         json.dumps(
             {
                 "config": {
@@ -570,7 +572,7 @@ def main():
             },
             indent=2,
             default=float,
-        )
+        ),
     )
     print("done", len(folds), "folds elapsed", round(time.time() - t_start, 1), "out", out_dir)
 

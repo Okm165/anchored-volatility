@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+from vol_data.io import write_parquet_atomic
 from vol_features.news_features import article_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,7 +65,7 @@ def main() -> None:
     df = build_windows()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    df.write_parquet(out)
+    write_parquet_atomic(df, out)
     lens = df["news_texts"].list.len().to_numpy()
     max_dt = max(max(x) if x else 0.0 for x in df["news_dt_hours"].to_list())
     print(
