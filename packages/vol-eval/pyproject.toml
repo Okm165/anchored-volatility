@@ -14,7 +14,6 @@ dependencies = [
     "scipy>=1.14",
     "arch>=8.0",
     "torch>=2.9.1",
-    "transformers>=5.0",
 ]
 
 [project.scripts]
