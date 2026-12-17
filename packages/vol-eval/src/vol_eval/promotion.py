@@ -46,7 +46,13 @@ def sig_beats(dm: object, alpha: float) -> bool:
 
 
 def conditions_from_checks(checks: Mapping[str, Any]) -> dict[str, bool]:
-    """Derive final-model promotion conditions from split check flags."""
+    """Derive final-model promotion conditions from split check flags.
+
+    Promotion requires the anchor to be excluded from and the net included in the
+    MCS, a significant DM-HLN win over the anchor, and the calm-regime guardrail.
+    ``mcs_ok`` is implied by the two MCS flags; ``news_coverage_sufficient`` is a
+    reported diagnostic and deliberately does not gate promotion.
+    """
 
     def flag(name: str) -> bool:
         return checks.get(name) is True

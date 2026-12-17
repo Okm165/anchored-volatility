@@ -28,7 +28,9 @@ def _version(pkg: str) -> str | None:
 def environment_info(accel: AcceleratorContext) -> dict[str, Any]:
     return {
         "python": sys.version.split()[0],
-        "platform": platform.platform(),
+        # OS and architecture only: the kernel release changes on routine host updates
+        # without affecting numerics and would otherwise perturb the hashed run_id.
+        "platform": f"{platform.system()}-{platform.machine()}",
         "packages": {
             p: _version(p)
             for p in (
