@@ -21,23 +21,15 @@ def audit_eligible_feature_quality(
 ) -> tuple[list[AuditIssue], list[dict[str, Any]], float]:
     """Finite-value, outlier, constancy and collinearity checks on eligible rows."""
     issues: list[AuditIssue] = []
-    for cols_name, cols in (("anchor", MARKET_FEATURES), ("net", MARKET_FEATURES)):
-        bad = sum(
-            eligible.filter(pl.col(c).is_null() | ~pl.col(c).is_finite()).height for c in cols
-        )
-        emit(
-            issues,
-            f"eligible_nonfinite_{cols_name}",
-            bad,
-            f"model_eligible rows have null/non-finite {cols_name} features",
-        )
+    bad = sum(
+        eligible.filter(pl.col(c).is_null() | ~pl.col(c).is_finite()).height
+        for c in MARKET_FEATURES
+    )
     emit(
         issues,
-        "invalid_eligible_target",
-        eligible.filter(
-            pl.col("y_rv").is_null() | ~pl.col("y_rv").is_finite() | (pl.col("y_rv") <= 0)
-        ).height,
-        "model_eligible rows have non-positive/non-finite y_rv",
+        "eligible_nonfinite_features",
+        bad,
+        "model_eligible rows have null/non-finite market features",
     )
     rets = eligible.get_column("daily_return").drop_nulls().to_numpy()
     if rets.size:

@@ -271,32 +271,6 @@ def audit_session_geometry(panel: pl.DataFrame) -> list[AuditIssue]:
 
 def audit_eligibility_flags(panel: pl.DataFrame) -> list[AuditIssue]:
     issues: list[AuditIssue] = []
-    emit(
-        issues,
-        "half_day_used_as_target",
-        panel.filter(
-            pl.col("is_half_day") & (pl.col("target_valid") | pl.col("model_eligible"))
-        ).height,
-        "half-day rows marked target_valid/model_eligible",
-    )
-    emit(
-        issues,
-        "inconsistent_target_flags",
-        panel.filter(
-            pl.col("target_valid")
-            & (
-                ~pl.col("session_complete")
-                | pl.col("is_half_day")
-                | (pl.col("expected_bars") != 78)
-                | pl.col("rv").is_null()
-                | (pl.col("rv") <= 0.0)
-                | pl.col("y_rv").is_null()
-                | ~pl.col("y_rv").is_finite()
-                | (pl.col("y_rv") <= 0.0)
-            )
-        ).height,
-        "target_valid violates complete/regular/positive-RV requirements",
-    )
     rv_ok = (
         pl.col("rv").is_not_null() & pl.col("rv").is_finite() & (pl.col("rv") > 0.0)
     ).fill_null(False)

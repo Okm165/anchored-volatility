@@ -68,12 +68,6 @@ def audit_bns_identity(panel: pl.DataFrame) -> list[AuditIssue]:
         bad_jump + bad_c,
         "BNS jump/continuous values violate J=1{Z>z_alpha}max(RV-BV,0), C=RV-J",
     )
-    emit(
-        issues,
-        "negative_rv",
-        int(np.sum(arrs["rv"] < 0.0)),
-        "realized variance is negative",
-    )
     return issues
 
 

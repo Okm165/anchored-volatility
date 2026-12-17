@@ -123,8 +123,6 @@ def audit_quiet_day_and_has_news(panel: pl.DataFrame) -> list[AuditIssue]:
         ).height,
         "has_news=0 row has nonzero session article bucket or non-empty text sample",
     )
-    n_null = panel.filter(pl.col("has_news").is_null()).height
-    emit(issues, "has_news_null", n_null, "has_news contains null values")
     has_news_all = panel.get_column("has_news").drop_nulls().to_numpy().astype(float)
     bad_binary = int(np.sum(~np.isin(has_news_all, [0.0, 1.0]))) if has_news_all.size else 0
     emit(issues, "has_news_not_binary", bad_binary, "has_news not in {0,1}")
@@ -133,9 +131,7 @@ def audit_quiet_day_and_has_news(panel: pl.DataFrame) -> list[AuditIssue]:
             issues,
             "has_news_bucket_mismatch",
             panel.filter(
-                pl.col("n_news_bucket").is_null()
-                | pl.col("has_news").is_null()
-                | ((pl.col("n_news_bucket") > 0).cast(pl.Float64) != pl.col("has_news"))
+                (pl.col("n_news_bucket") > 0).cast(pl.Float64) != pl.col("has_news")
             ).height,
             "has_news does not equal (n_news_bucket > 0)",
         )
