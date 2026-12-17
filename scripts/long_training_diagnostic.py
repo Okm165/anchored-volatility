@@ -8,9 +8,7 @@ gate evolution and overfitting.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
-import math
 import time
 from pathlib import Path
 
@@ -26,13 +24,11 @@ from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.anchored import (
     AnchoredNewsVolatilityNet,
     NeuralVolConfig,
-    patton_qlike_member_loss,
-    qlike_from_predictions,
 )
 from vol_models.neural.text_backbone import make_text_encoder
 from vol_models.neural.text_config import chrono_model_id
-from vol_models.neural.training import _step0_anchor_parity, build_adamw_param_groups
-from vol_models.neural.training_data import prepare_training_data, set_seeds
+from vol_models.neural.training import EpochObservation, fit_single_seed
+from vol_models.neural.training_data import prepare_training_data
 from vol_models.news_tensors import build_news_tensors
 from vol_models.text_cache import TextEmbeddingCache
 
@@ -56,30 +52,10 @@ DEFAULT_FOLD_IDS = [0, 8, 14, 24, 29, 32, 35]
 
 
 def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_epochs):
-    set_seeds(seed)
-    model = AnchoredNewsVolatilityNet(ncfg, eta_ref=data.glm.eta_ref).to(data.dev)
-    model.load_anchor_from_glm(data.glm, freeze_anchor=False)
-    rel_diff = _step0_anchor_parity(model, data)
-    opt = torch.optim.AdamW(
-        build_adamw_param_groups(
-            model, lr_neural=1e-3, lr_anchor=1e-4, weight_decay=5e-2, anchor_weight_decay=1e-2
-        )
-    )
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, max_epochs))
-    opt.zero_grad(set_to_none=True)
-    # ensure eval mode for initial metrics
-    model.eval()
-    with torch.inference_mode():
-        h_va0 = model.predict_variance(data.x_va, data.ne_va, data.dt_va, data.vm_va)
-        val0 = float(qlike_from_predictions(data.y_va, h_va0).item())
-        h_te0 = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-        test0 = float(patton_qlike(y_te, h_te0.cpu().numpy()).mean())
-    best_val = val0
-    best_state = copy.deepcopy(model.state_dict())
-    best_epoch = 0
+    """Full-length library fit (early stopping disabled) with per-epoch test tracking."""
     hist = {
         k: []
-        for k in [
+        for k in (
             "train_loss",
             "val_qlike",
             "test_qlike",
@@ -87,67 +63,64 @@ def run_seed(seed, data, ncfg, x_te, anchor_te, ne_te, dt_te, vm_te, y_te, max_e
             "gate_tanh",
             "grad_norm",
             "member_std",
-        ]
+        )
     }
-    step0_grad = float("nan")
-    for epoch in range(max_epochs):
-        model.train()
-        opt.zero_grad(set_to_none=True)
-        eta_tr = model(data.x_tr, data.ne_tr, data.dt_tr, data.vm_tr)
-        loss = patton_qlike_member_loss(eta_tr, data.y_tr)
-        loss_val = float(loss.item())
-        if not math.isfinite(loss_val):
-            raise FloatingPointError(f"non-finite train loss seed={seed} epoch={epoch}")
-        loss.backward()
-        if epoch == 0 and model.res_gate.grad is not None:
-            step0_grad = float(model.res_gate.grad.detach().item())
-        gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0).item())
-        opt.step()
-        sched.step()
+    initial = {}
+
+    def test_qlike(model) -> float:
         model.eval()
         with torch.inference_mode():
-            h_va = model.predict_variance(data.x_va, data.ne_va, data.dt_va, data.vm_va)
-            val_q = float(qlike_from_predictions(data.y_va, h_va).item())
             h_te = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-            test_q = float(patton_qlike(y_te, h_te.cpu().numpy()).mean())
-        if val_q < best_val - 1e-6:
-            best_val = val_q
-            best_epoch = epoch + 1
-            best_state = copy.deepcopy(model.state_dict())
-        hist["train_loss"].append(loss_val)
-        hist["val_qlike"].append(val_q)
-        hist["test_qlike"].append(test_q)
-        hist["gate"].append(float(model.res_gate.detach().item()))
-        hist["gate_tanh"].append(float(torch.tanh(model.res_gate.detach()).item()))
-        hist["grad_norm"].append(gnorm)
-        hist["member_std"].append(float(eta_tr.double().std(dim=1, unbiased=False).mean().item()))
-        if (epoch + 1) % 20 == 0:
-            gate_show = hist["gate_tanh"][-1]
+        return float(patton_qlike(y_te, h_te.cpu().numpy()).mean())
+
+    def observe(obs: EpochObservation) -> None:
+        if obs.epochs_completed == 0:
+            initial.update(val=obs.val_qlike, test=test_qlike(obs.model))
+            return
+        gate = obs.model.res_gate.detach()
+        hist["train_loss"].append(obs.train_loss)
+        hist["val_qlike"].append(obs.val_qlike)
+        hist["test_qlike"].append(test_qlike(obs.model))
+        hist["gate"].append(float(gate.item()))
+        hist["gate_tanh"].append(float(torch.tanh(gate).item()))
+        hist["grad_norm"].append(obs.grad_norm)
+        member_std = obs.eta_train.double().std(dim=1, unbiased=False).mean()
+        hist["member_std"].append(float(member_std.item()))
+        if obs.epochs_completed % 20 == 0:
             print(
-                f"  seed {seed} epoch {epoch + 1}: train={loss_val:.5f} "
-                f"val={val_q:.5f} test={test_q:.5f} gate={gate_show:+.4f}",
+                f"  seed {seed} epoch {obs.epochs_completed}: train={obs.train_loss:.5f} "
+                f"val={obs.val_qlike:.5f} test={hist['test_qlike'][-1]:.5f} "
+                f"gate={hist['gate_tanh'][-1]:+.4f}",
                 flush=True,
             )
-    # last-state test, best-val state test
-    last_val, last_test = hist["val_qlike"][-1], hist["test_qlike"][-1]
-    model.load_state_dict(best_state)
-    model.eval()
-    with torch.inference_mode():
-        h_best_te = model.predict_variance(x_te, ne_te, dt_te, vm_te)
-        best_test = float(patton_qlike(y_te, h_best_te.cpu().numpy()).mean())
+
+    model, diag = fit_single_seed(
+        seed,
+        data,
+        ncfg,
+        max_epochs=max_epochs,
+        patience=max_epochs + 1,  # never early-stop: this diagnostic runs every epoch
+        grad_clip=_RUN_CFG.grad_clip,
+        lr_neural=_RUN_CFG.lr_neural,
+        lr_anchor=_RUN_CFG.lr_anchor,
+        weight_decay=_RUN_CFG.weight_decay,
+        anchor_weight_decay=_RUN_CFG.anchor_weight_decay,
+        on_epoch=observe,
+    )
+    best_epoch = diag.best_epoch
     return {
         "seed": seed,
-        "initial_val_qlike": val0,
-        "initial_test_qlike": test0,
+        "initial_val_qlike": initial["val"],
+        "initial_test_qlike": initial["test"],
         "best_epoch": best_epoch,
-        "best_val_qlike": best_val,
-        "best_val_state_test_qlike": best_test,
-        "last_val_qlike": last_val,
-        "last_test_qlike": last_test,
+        "best_val_qlike": diag.best_val_qlike,
+        "best_val_state_test_qlike": test_qlike(model),
+        "last_val_qlike": hist["val_qlike"][-1],
+        "last_test_qlike": hist["test_qlike"][-1],
         "final_gate_tanh": hist["gate_tanh"][-1],
         "best_gate_tanh": hist["gate_tanh"][best_epoch - 1] if best_epoch > 0 else 0.0,
-        "step0_gate_grad": step0_grad,
-        "step0_anchor_max_rel_diff": rel_diff,
+        "step0_gate_grad": diag.step0_gate_grad,
+        "step0_anchor_max_rel_diff": diag.step0_anchor_max_rel_diff,
         "history": hist,
     }
 

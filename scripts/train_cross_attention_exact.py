@@ -9,7 +9,6 @@ attention diagnostics.
 from __future__ import annotations
 
 import argparse
-import copy
 import gc
 import json
 import math
@@ -28,17 +27,11 @@ from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.anchored import (
     AnchoredNewsVolatilityNet,
     NeuralVolConfig,
-    patton_qlike_member_loss,
-    qlike_from_predictions,
 )
 from vol_models.neural.text_backbone import make_text_encoder
 from vol_models.neural.text_config import chrono_model_id
-from vol_models.neural.training import (
-    _eval_val_qlike,
-    _step0_anchor_parity,
-    build_adamw_param_groups,
-)
-from vol_models.neural.training_data import prepare_training_data, set_seeds
+from vol_models.neural.training import EpochObservation, fit_single_seed
+from vol_models.neural.training_data import prepare_training_data
 from vol_models.news_tensors import build_news_tensors
 from vol_models.text_cache import TextEmbeddingCache
 
@@ -75,117 +68,49 @@ TRAIN_CFG = {
 
 
 def train_seed_rich(seed, data, ncfg):
-    """Exact same optimization as HEAD training.py, plus epoch-by-epoch logging."""
-    set_seeds(seed)
-    model = AnchoredNewsVolatilityNet(ncfg, eta_ref=data.glm.eta_ref).to(data.dev)
-    model.load_anchor_from_glm(data.glm, freeze_anchor=False)
-    rel_diff = _step0_anchor_parity(model, data)
-
-    best_loss = _eval_val_qlike(model, data)
-    initial_val_loss = best_loss
-    best_state = copy.deepcopy(model.state_dict())
-    best_epoch = 0
-    no_improve = 0
-    opt = torch.optim.AdamW(
-        build_adamw_param_groups(
-            model,
-            lr_neural=TRAIN_CFG["lr_neural"],
-            lr_anchor=TRAIN_CFG["lr_anchor"],
-            weight_decay=TRAIN_CFG["weight_decay"],
-            anchor_weight_decay=TRAIN_CFG["anchor_weight_decay"],
+    """Library single-seed fit, plus epoch-by-epoch histories from a read-only observer."""
+    hist = {
+        k: []
+        for k in (
+            "train_loss_history",
+            "gate_history",
+            "gate_tanh_history",
+            "grad_norm_history",
+            "member_std_history",
         )
+    }
+
+    def observe(obs: EpochObservation) -> None:
+        if obs.epochs_completed == 0:
+            return
+        gate = obs.model.res_gate.detach()
+        hist["train_loss_history"].append(obs.train_loss)
+        hist["gate_history"].append(float(gate.item()))
+        hist["gate_tanh_history"].append(float(torch.tanh(gate).item()))
+        hist["grad_norm_history"].append(obs.grad_norm)
+        member_std = obs.eta_train.double().std(dim=1, unbiased=False).mean()
+        hist["member_std_history"].append(float(member_std.item()))
+
+    model, seed_diag = fit_single_seed(
+        seed,
+        data,
+        ncfg,
+        max_epochs=TRAIN_CFG["max_epochs"],
+        patience=TRAIN_CFG["patience"],
+        grad_clip=TRAIN_CFG["grad_clip"],
+        lr_neural=TRAIN_CFG["lr_neural"],
+        lr_anchor=TRAIN_CFG["lr_anchor"],
+        weight_decay=TRAIN_CFG["weight_decay"],
+        anchor_weight_decay=TRAIN_CFG["anchor_weight_decay"],
+        on_epoch=observe,
     )
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, TRAIN_CFG["max_epochs"]))
-
-    val_hist = [float(best_loss)]
-    train_hist = []
-    gate_hist = []
-    gate_tanh_hist = []
-    grad_norm_hist = []
-    member_std_hist = []
-    step0_gate_grad = float("nan")
-    step1_gate = float("nan")
-    max_grad_norm = 0.0
-    epochs_run = 0
-    for epoch in range(TRAIN_CFG["max_epochs"]):
-        model.train()
-        opt.zero_grad(set_to_none=True)
-        eta_tr = model(data.x_tr, data.ne_tr, data.dt_tr, data.vm_tr)
-        loss = patton_qlike_member_loss(eta_tr, data.y_tr)
-        loss_val = float(loss.item())
-        train_hist.append(loss_val)
-        if not math.isfinite(loss_val):
-            raise FloatingPointError(f"non-finite train loss seed={seed} epoch={epoch}")
-        loss.backward()
-        gate_grad = model.res_gate.grad
-        if gate_grad is not None and epoch == 0:
-            step0_gate_grad = float(gate_grad.detach().item())
-        gnorm = float(
-            torch.nn.utils.clip_grad_norm_(
-                model.parameters(), max_norm=TRAIN_CFG["grad_clip"]
-            ).item()
-        )
-        max_grad_norm = max(max_grad_norm, gnorm)
-        grad_norm_hist.append(gnorm)
-        opt.step()
-        if epoch == 0:
-            step1_gate = float(model.res_gate.detach().item())
-        sched.step()
-        epochs_run = epoch + 1
-        gate_hist.append(float(model.res_gate.detach().item()))
-        gate_tanh_hist.append(float(torch.tanh(model.res_gate.detach()).item()))
-        member_std_hist.append(float(eta_tr.double().std(dim=1, unbiased=False).mean().item()))
-        vl = _eval_val_qlike(model, data)
-        val_hist.append(vl)
-        if not math.isfinite(vl):
-            raise FloatingPointError(f"non-finite val qlike seed={seed} epoch={epoch}")
-        if vl < best_loss - 1e-6:
-            best_loss = vl
-            best_state = copy.deepcopy(model.state_dict())
-            best_epoch = epoch + 1
-            no_improve = 0
-        else:
-            no_improve += 1
-            if no_improve >= TRAIN_CFG["patience"]:
-                break
-
-    model.load_state_dict(best_state)
-    model.eval()
     with torch.inference_mode():
-        eta_va_members = model(data.x_va, data.ne_va, data.dt_va, data.vm_va)
-        _eta_anchor_va, delta_va_members = model.forward_components(
-            data.x_va, data.ne_va, data.dt_va, data.vm_va
-        )
         h_val_best = model.predict_variance(data.x_va, data.ne_va, data.dt_va, data.vm_va)
-        best_val_qlike = float(qlike_from_predictions(data.y_va, h_val_best).item())
-        member_eta_std = float(eta_va_members.double().std(dim=1, unbiased=False).mean().item())
-        delta_std = float(delta_va_members.double().std(dim=1, unbiased=False).mean().item())
-        h_train_best = model.predict_variance(data.x_tr, data.ne_tr, data.dt_tr, data.vm_tr)
-        train_qlike_after_restore = float(qlike_from_predictions(data.y_tr, h_train_best).item())
         val_seed_pred = h_val_best.detach().cpu().numpy().astype(np.float64)
     diag = {
-        "seed": int(seed),
-        "epochs_run": int(epochs_run),
-        "best_epoch": int(best_epoch),
-        "initial_val_qlike": float(initial_val_loss),
-        "best_val_qlike": float(best_val_qlike),
-        "final_train_qlike": float(train_qlike_after_restore),
-        "final_train_loss_last_epoch": float(train_hist[-1]),
-        "step0_anchor_max_rel_diff": float(rel_diff),
-        "step0_gate_grad": float(step0_gate_grad),
-        "step1_gate": float(step1_gate),
-        "final_gate": float(model.res_gate.detach().item()),
-        "final_gate_tanh": float(torch.tanh(model.res_gate.detach()).item()),
-        "member_log_eta_std": float(member_eta_std),
-        "member_delta_eta_std": float(delta_std),
-        "step0_loss": float(data.step0_train_qlike),
-        "max_grad_norm": float(max_grad_norm),
-        "val_history": val_hist,
-        "train_loss_history": train_hist,
-        "gate_history": gate_hist,
-        "gate_tanh_history": gate_tanh_hist,
-        "grad_norm_history": grad_norm_hist,
-        "member_std_history": member_std_hist,
+        **seed_diag.to_dict(),
+        "final_train_loss_last_epoch": hist["train_loss_history"][-1],
+        **hist,
     }
     return model, diag, val_seed_pred
 

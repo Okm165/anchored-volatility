@@ -23,6 +23,8 @@ from vol_models.neural.training_data import prepare_training_data as _prepare_tr
 from vol_models.neural.training_data import set_seeds as _set_seeds
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from vol_models.exact_glm import FittedConvexQlike
 
 
@@ -50,6 +52,26 @@ class SeedTrainingDiagnostics:
         out = asdict(self)
         out["val_history"] = list(self.val_history)
         return out
+
+
+@dataclass(frozen=True, slots=True)
+class EpochObservation:
+    """Read-only training state handed to an optional per-epoch observer.
+
+    ``epochs_completed == 0`` is the pre-training state, where no optimizer step
+    has run and ``train_loss``/``grad_norm``/``eta_train`` are ``None``.  Observers
+    may evaluate the model but must not mutate parameters or draw from RNGs.
+    """
+
+    epochs_completed: int
+    model: AnchoredNewsVolatilityNet
+    val_qlike: float
+    train_loss: float | None = None
+    grad_norm: float | None = None
+    eta_train: torch.Tensor | None = None
+
+
+type EpochObserver = Callable[[EpochObservation], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,7 +213,7 @@ def _optimize_epoch(
     epoch: int,
     seed: int,
     grad_clip: float,
-) -> tuple[float, float, float | None, float | None]:
+) -> tuple[float, float, float | None, float | None, torch.Tensor]:
     model.train()
     opt.zero_grad(set_to_none=True)
     eta_tr = model(data.x_tr, data.ne_tr, data.dt_tr, data.vm_tr)
@@ -210,7 +232,7 @@ def _optimize_epoch(
     _assert_finite(gnorm, "gradient norm", seed=seed, epoch=epoch)
     opt.step()
     step1_gate = float(model.res_gate.detach().item()) if epoch == 0 else None
-    return (loss_val, gnorm, step0_gate_grad, step1_gate)
+    return (loss_val, gnorm, step0_gate_grad, step1_gate, eta_tr.detach())
 
 
 def _run_training_loop(
@@ -225,9 +247,12 @@ def _run_training_loop(
     lr_anchor: float,
     weight_decay: float,
     anchor_weight_decay: float,
+    on_epoch: EpochObserver | None = None,
 ) -> _TrainingLoopResult:
     best_loss = _eval_val_qlike(model, data)
     initial_val_loss = best_loss
+    if on_epoch is not None:
+        on_epoch(EpochObservation(epochs_completed=0, model=model, val_qlike=best_loss))
     best_state = copy.deepcopy(model.state_dict())
     best_epoch = 0
     no_improve = 0
@@ -247,7 +272,7 @@ def _run_training_loop(
     max_grad_norm = 0.0
     epochs_run = 0
     for epoch in range(max_epochs):
-        _loss_val, gnorm, epoch_step0_grad, epoch_step1_gate = _optimize_epoch(
+        loss_val, gnorm, epoch_step0_grad, epoch_step1_gate, eta_tr = _optimize_epoch(
             model, opt, data, epoch=epoch, seed=seed, grad_clip=grad_clip
         )
         max_grad_norm = max(max_grad_norm, gnorm)
@@ -260,6 +285,17 @@ def _run_training_loop(
         vl = _eval_val_qlike(model, data)
         val_history.append(vl)
         _assert_finite(vl, "validation QLIKE", seed=seed, epoch=epoch)
+        if on_epoch is not None:
+            on_epoch(
+                EpochObservation(
+                    epochs_completed=epochs_run,
+                    model=model,
+                    val_qlike=vl,
+                    train_loss=loss_val,
+                    grad_norm=gnorm,
+                    eta_train=eta_tr,
+                )
+            )
         if vl < best_loss - 1e-06:
             best_loss = vl
             best_state = copy.deepcopy(model.state_dict())
@@ -331,7 +367,7 @@ def _finalize_seed_diagnostics(
     )
 
 
-def _fit_single_seed(
+def fit_single_seed(
     seed: int,
     data: _PreparedTrainingData,
     cfg: NeuralVolConfig,
@@ -343,7 +379,9 @@ def _fit_single_seed(
     lr_anchor: float,
     weight_decay: float,
     anchor_weight_decay: float,
+    on_epoch: EpochObserver | None = None,
 ) -> tuple[AnchoredNewsVolatilityNet, SeedTrainingDiagnostics]:
+    """Train one seed on prepared data; ``on_epoch`` observes without affecting numerics."""
     _set_seeds(seed)
     model = AnchoredNewsVolatilityNet(cfg, eta_ref=data.glm.eta_ref).to(data.dev)
     model.load_anchor_from_glm(data.glm, freeze_anchor=False)
@@ -359,6 +397,7 @@ def _fit_single_seed(
         lr_anchor=lr_anchor,
         weight_decay=weight_decay,
         anchor_weight_decay=anchor_weight_decay,
+        on_epoch=on_epoch,
     )
     diag = _finalize_seed_diagnostics(model, data, loop, seed=seed, step0_anchor_rel_diff=rel_diff)
     return (model, diag)
@@ -462,7 +501,7 @@ def fit_embargoed_multiseed_fold(
     trained: list[AnchoredNewsVolatilityNet] = []
     diags: list[SeedTrainingDiagnostics] = []
     for seed in seeds:
-        model, diag = _fit_single_seed(
+        model, diag = fit_single_seed(
             seed,
             data,
             cfg,
