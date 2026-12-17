@@ -58,7 +58,7 @@ class FakeEncoder:
         return (out / norms).astype(np.float32)
 
     def encode(self, texts: Sequence[str]) -> torch.Tensor:
-        return torch.from_numpy(self.encode_numpy(texts))
+        return torch.as_tensor(self.encode_numpy(texts))
 
 
 def test_text_embedding_cache_persists_and_isolates_checkpoints(tmp_path: Path) -> None:

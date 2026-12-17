@@ -16,6 +16,8 @@ from vol_models.exact_glm import (
     gamma_qlike_objective_and_gradient,
 )
 
+from tests.helpers import seed_torch
+
 # ---------------------------------------------------------------------------
 # Brick 1: BNS / RV exactness
 # ---------------------------------------------------------------------------
@@ -285,7 +287,7 @@ def _toy_glm_and_data(
 
 
 def test_plr_embedding_shape_and_frequencies() -> None:
-    torch.manual_seed(0)
+    seed_torch(0)
     plr = PeriodicNumericalEmbedding(n_features=3, n_frequencies=5, d_embedding=4)
     x = torch.randn(7, 3)
     out = plr(x)
@@ -296,7 +298,7 @@ def test_plr_embedding_shape_and_frequencies() -> None:
 
 
 def test_pre_rmsnorm_swiglu_preserves_exact_zero() -> None:
-    torch.manual_seed(0)
+    seed_torch(0)
     block = SwiGLUBlock(16, hidden_mult=2.0, dropout=0.0)
     zero = torch.zeros(4, 16, requires_grad=True)
     out = block(zero)
@@ -307,7 +309,7 @@ def test_pre_rmsnorm_swiglu_preserves_exact_zero() -> None:
 
 
 def test_cross_attention_quiet_day_exact_zero_and_sink() -> None:
-    torch.manual_seed(0)
+    seed_torch(0)
     attn = ContinuousTimeNewsCrossAttention(16, n_heads=4, attn_dropout=0.0)
     market = torch.randn(3, 16)
     news = torch.zeros(3, 5, 16)
@@ -332,7 +334,7 @@ def test_attention_decay_init_multi_scale_half_lives() -> None:
 
 def test_nan_padded_news_sanitized_before_projection_and_backward() -> None:
     _rng, x, _y, glm, cfg = _toy_glm_and_data(d_text=12)
-    torch.manual_seed(5)
+    seed_torch(5)
     net = AnchoredNewsVolatilityNet(cfg, eta_ref=glm.eta_ref)
     net.load_anchor_from_glm(glm)
     b, seq = 6, 4
@@ -365,7 +367,7 @@ def test_nan_padded_news_sanitized_before_projection_and_backward() -> None:
 
 def test_step0_anchor_parity_exact_tanh_gate_and_step0_gradient() -> None:
     _rng, x, y, glm, cfg = _toy_glm_and_data()
-    torch.manual_seed(101)
+    seed_torch(101)
     net = AnchoredNewsVolatilityNet(cfg, eta_ref=glm.eta_ref)
     net.load_anchor_from_glm(glm)
     assert float(net.res_gate.item()) == 0.0
@@ -385,27 +387,27 @@ def test_step0_anchor_parity_exact_tanh_gate_and_step0_gradient() -> None:
     assert np.allclose(h.numpy(), h_glm, rtol=1e-5, atol=1e-10)
     net.train()
     opt = torch.optim.AdamW(build_adamw_param_groups(net))
-    torch.manual_seed(3)
+    seed_torch(3)
     loss0 = patton_qlike_member_loss(
         net(xs, emb, dt, valid), torch.as_tensor(y[:b], dtype=torch.float64)
     )
-    loss0.backward()
+    loss0.backward()  # pyright: ignore[reportUnknownMemberType]
     assert net.res_gate.grad is not None
     assert abs(float(net.res_gate.grad.item())) > 1e-12
     assert net.news_proj.weight.grad is not None
     assert float(net.news_proj.weight.grad.abs().max().item()) == 0.0
-    opt.step()
+    opt.step()  # pyright: ignore[reportUnknownMemberType]
     assert float(net.res_gate.item()) != 0.0
     opt.zero_grad(set_to_none=True)
     patton_qlike_member_loss(
         net(xs, emb, dt, valid), torch.as_tensor(y[:b], dtype=torch.float64)
-    ).backward()
+    ).backward()  # pyright: ignore[reportUnknownMemberType]
     assert float(net.news_proj.weight.grad.abs().max().item()) > 0.0
 
 
 def test_tabm_mini_structure_adamw_groups_and_variance_mean() -> None:
     _rng, x, _y, glm, cfg = _toy_glm_and_data()
-    torch.manual_seed(1)
+    seed_torch(1)
     net = AnchoredNewsVolatilityNet(cfg, eta_ref=glm.eta_ref)
     net.load_anchor_from_glm(glm)
     r = net.head.r_adapter.detach().numpy()
@@ -435,7 +437,7 @@ def test_tabm_mini_structure_adamw_groups_and_variance_mean() -> None:
 
 def test_quiet_day_network_default_gate_matches_anchor() -> None:
     _rng, x, _y, glm, cfg = _toy_glm_and_data()
-    torch.manual_seed(4)
+    seed_torch(4)
     net = AnchoredNewsVolatilityNet(cfg, eta_ref=glm.eta_ref)
     net.load_anchor_from_glm(glm)
     net.eval()

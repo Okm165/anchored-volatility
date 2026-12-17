@@ -18,6 +18,8 @@ from vol_models.neural.anchored import (
 from vol_models.neural.text_config import PitTextBackboneConfig, chrono_checkpoint_year
 from vol_models.neural.training import build_adamw_param_groups
 
+from tests.helpers import seed_torch
+
 
 def test_model_features_match_final_only_context_spec() -> None:
     assert MARKET_FEATURES == (
@@ -143,7 +145,7 @@ def test_member_qlike_loss_matches_individual_patton_average() -> None:
 
 def test_exact_context_cross_attention_architecture_blueprint() -> None:
     """Pin every layer, shape, bias, dropout and init from the final model contract."""
-    torch.manual_seed(0)
+    seed_torch(0)
     cfg = NeuralVolConfig()
     net = AnchoredNewsVolatilityNet(cfg)
 
@@ -272,7 +274,7 @@ def test_exact_context_cross_attention_architecture_blueprint() -> None:
 
 def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None:
     """Recompute the full documented forward pass from raw parameters and compare."""
-    torch.manual_seed(17)
+    seed_torch(17)
     cfg = NeuralVolConfig()
     net = AnchoredNewsVolatilityNet(cfg)
     with torch.no_grad():

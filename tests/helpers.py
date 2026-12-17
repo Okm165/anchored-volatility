@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import polars as pl
+import torch
 from vol_data.calendar import SessionInfo, session_frame
 from vol_data.quality import audit_bars, audit_cboe, audit_news
 from vol_data.synthetic import SyntheticDataset, generate_synthetic_dataset
@@ -76,3 +77,8 @@ def cross_attention_diag(
     }
     base.update(overrides)
     return base
+
+
+def seed_torch(seed: int) -> None:
+    """Seed torch's global RNG (typed wrapper over an incompletely stubbed API)."""
+    torch.manual_seed(seed)  # pyright: ignore[reportUnknownMemberType]

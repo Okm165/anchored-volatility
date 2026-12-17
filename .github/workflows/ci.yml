@@ -37,7 +37,7 @@ jobs:
         run: uv run --no-sync ruff format --check packages tests scripts
 
       - name: Type check (basedpyright)
-        run: uv run --no-sync basedpyright
+        run: uv run --no-sync basedpyright --warnings
 
       - name: Type check (pyrefly)
         run: uv run --no-sync pyrefly check

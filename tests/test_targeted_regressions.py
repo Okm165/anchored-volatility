@@ -77,7 +77,7 @@ class _UnitEncoder:
         return out
 
     def encode(self, texts: Sequence[str]) -> torch.Tensor:
-        return torch.from_numpy(self.encode_numpy(texts))
+        return torch.as_tensor(self.encode_numpy(texts))
 
 
 # ---------------------------------------------------------------------------
