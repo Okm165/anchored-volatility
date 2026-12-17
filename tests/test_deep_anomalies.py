@@ -96,6 +96,17 @@ class _EncoderStub:
 # ---------------------------------------------------------------------------
 
 
+def test_mcs_pvalues_map_by_label_not_position() -> None:
+    import pandas as pd
+    from vol_eval.inference import _mcs_pvalues  # pyright: ignore[reportPrivateUsage]
+
+    # arch sorts MCS p-values ascending, so row order differs from model order.
+    pvals = pd.DataFrame({"Pvalue": [0.01, 0.4, 1.0]}, index=["c", "a", "b"])
+    assert _mcs_pvalues(pvals, ["a", "b", "c"]) == {"a": 0.4, "b": 1.0, "c": 0.01}
+    with pytest.raises(RuntimeError, match="missing labels"):
+        _mcs_pvalues(pvals, ["a", "d"])
+
+
 def test_dm_hln_degenerate_one_sided_pvalues_and_validation() -> None:
     base = np.full(20, 0.5)
     alternatives: tuple[Literal["two-sided", "less", "greater"], ...] = (

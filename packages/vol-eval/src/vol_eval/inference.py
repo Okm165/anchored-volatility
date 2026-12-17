@@ -178,16 +178,15 @@ class McsResult:
 
 
 def _mcs_pvalues(pvals_obj: Any, names: list[str]) -> dict[str, float]:
-    p_values: dict[str, float] = {}
+    """Map MCS p-values to models strictly by label.
+
+    ``arch`` orders ``MCS.pvalues`` by p-value, not by input column, so a
+    positional fallback would silently attach p-values to the wrong models.
+    """
     try:
-        for name in names:
-            p_values[name] = float(pvals_obj.loc[name].iloc[0])
-    except Exception:
-        for idx, name in enumerate(names):
-            try:
-                p_values[name] = float(pvals_obj.iloc[idx, 0])
-            except Exception:
-                p_values[name] = float("nan")
+        p_values = {name: float(pvals_obj.loc[name].iloc[0]) for name in names}
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"MCS p-values are missing labels for models {names}") from exc
     bad_p = {
         name: val
         for name, val in p_values.items()

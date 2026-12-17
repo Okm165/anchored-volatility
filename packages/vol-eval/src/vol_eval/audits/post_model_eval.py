@@ -40,8 +40,8 @@ def _audit_eval_counts(
             try:
                 raw_dates = sub.get_column("session_date")
                 actual = str(raw_dates.min() if agg == "min" else raw_dates.max())
-            except Exception:
-                continue
+            except Exception as exc:
+                actual = f"<unreadable: {type(exc).__name__}>"
             if str(ev.get(key)) != actual:
                 add_issue(
                     issues,
