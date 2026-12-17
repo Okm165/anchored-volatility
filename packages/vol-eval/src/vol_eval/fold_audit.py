@@ -254,7 +254,7 @@ def audit_fold_isolation(
                 duplicate_ids.append(str(raw_fid))
             seen_fold_ids.add(fid_key)
         fold_issues, span = _audit_single_fold(
-            cast("object", f),
+            f,
             fallback_id=checked,
             geometry=geometry,
         )

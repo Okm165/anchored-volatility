@@ -155,9 +155,7 @@ def test_news_cutoff_strictness_tier1_window_and_cap() -> None:
         },
         schema_overrides={"created_at_utc": pl.Datetime("ns", "UTC")},
     )
-    panel_cap = build_volatility_panel(
-        bars, cap_df, cboe, sf, max_headlines=64
-    )
+    panel_cap = build_volatility_panel(bars, cap_df, cboe, sf, max_headlines=64)
     row_cap = panel_cap.filter(pl.col("session_date") == s_cap.session_date).to_dicts()[0]
     assert len(row_cap["news_texts"]) == 64
     ids = [t.split()[2] for t in row_cap["news_texts"]]
@@ -220,9 +218,7 @@ def test_gold_panel_price_scaling_group_symmetry() -> None:
     bars_scaled = bars.with_columns(
         [(pl.col(c) * lam).alias(c) for c in ("open", "high", "low", "close")]
     )
-    panel_b = build_volatility_panel(
-        bars_scaled, news, cboe, sf
-    )
+    panel_b = build_volatility_panel(bars_scaled, news, cboe, sf)
     exclude = {
         "session_date",
         "open_utc",
@@ -421,38 +417,22 @@ def test_build_panel_validates_inputs_and_parameters() -> None:
         {"news_window_hours": 0.0},
     ):
         with pytest.raises(ValueError):
-            build_volatility_panel(
-                bars, news, cboe, sf, **cast("Any", kwargs)
-            )
+            build_volatility_panel(bars, news, cboe, sf, **cast("Any", kwargs))
     with pytest.raises(ValueError):
-        build_volatility_panel(
-            bars, news, cboe, pl.concat([sf, sf.head(1)])
-        )
+        build_volatility_panel(bars, news, cboe, pl.concat([sf, sf.head(1)]))
     with pytest.raises(ValueError):
-        build_volatility_panel(
-            bars.drop("open"), news, cboe, sf
-        )
+        build_volatility_panel(bars.drop("open"), news, cboe, sf)
     with pytest.raises(ValueError):
-        build_volatility_panel(
-            bars, news.drop("headline"), cboe, sf
-        )
+        build_volatility_panel(bars, news.drop("headline"), cboe, sf)
     with pytest.raises(ValueError):
-        build_volatility_panel(
-            bars, news, cboe.drop("skew_close"), sf
-        )
-    empty_panel = build_volatility_panel(
-        bars, news.head(0), cboe, sf
-    )
+        build_volatility_panel(bars, news, cboe.drop("skew_close"), sf)
+    empty_panel = build_volatility_panel(bars, news.head(0), cboe, sf)
     assert (empty_panel.get_column("has_news") == 0.0).all()
 
     # Generic surface adapter matches vendor CBOE adapter bit for bit.
     book = cboe_frame_to_surface_book(cboe)
-    surface_panel = build_volatility_panel_from_surface(
-        bars, news, book, sf
-    )
-    vendor_panel = build_volatility_panel(
-        bars, news, cboe, sf
-    )
+    surface_panel = build_volatility_panel_from_surface(bars, news, book, sf)
+    vendor_panel = build_volatility_panel(bars, news, cboe, sf)
     assert vendor_panel.equals(surface_panel)
 
 

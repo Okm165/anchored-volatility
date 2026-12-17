@@ -119,10 +119,7 @@ def audit_quiet_day_and_has_news(panel: pl.DataFrame) -> list[AuditIssue]:
         "quiet_day_feature_inconsistency",
         panel.filter(
             (pl.col("has_news") == 0.0)
-            & (
-                (pl.col("n_news_bucket") != 0)
-                | (pl.col("news_texts").list.len() != 0)
-            )
+            & ((pl.col("n_news_bucket") != 0) | (pl.col("news_texts").list.len() != 0))
         ).height,
         "has_news=0 row has nonzero session article bucket or non-empty text sample",
     )

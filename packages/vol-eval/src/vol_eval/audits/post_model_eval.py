@@ -312,7 +312,6 @@ def _audit_promoted_verdict(
             )
 
 
-
 def audit_verdict_coherence(
     verdict: object,
     dev_eval: object,

@@ -64,12 +64,8 @@ def test_mcs_excludes_dominating_worse_model_and_is_deterministic() -> None:
     m1 = common + rng.gamma(2.0, 0.05, size=T)
     m2 = common + rng.gamma(2.0, 0.05, size=T)
     losses = np.column_stack([m0, m1, m2])
-    r1 = model_confidence_set(
-        losses, ["A", "B", "C"], size=0.10, reps=300, block_size=10, seed=42
-    )
-    r2 = model_confidence_set(
-        losses, ["A", "B", "C"], size=0.10, reps=300, block_size=10, seed=42
-    )
+    r1 = model_confidence_set(losses, ["A", "B", "C"], size=0.10, reps=300, block_size=10, seed=42)
+    r2 = model_confidence_set(losses, ["A", "B", "C"], size=0.10, reps=300, block_size=10, seed=42)
     assert "A" not in r1.included and "A" in r1.excluded
     assert set(r1.included) == {"B", "C"}
     assert r1.pvalues["A"] < r1.pvalues["B"]

@@ -642,9 +642,7 @@ def test_post_model_audit_checks_m3_seed_ensemble_integrity() -> None:
     ev_dev = _eval_from_oof(oof, "dev")
     ev_lock = _eval_from_oof(oof, "lockbox")
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 8}}
-    ok = audit_oof_post_model(
-        oof, ev_dev, ev_lock, training, {"verdict": "KEEP_M0_PRICE_ONLY"}
-    )
+    ok = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "KEEP_M0_PRICE_ONLY"})
     assert ok["passed"] is True, ok["issues"]
     tampered = oof.with_columns(
         pl.when(pl.col("split") == "dev")
@@ -753,7 +751,7 @@ def test_post_model_audit_fold_reconciliation_periods_targets_and_seeds() -> Non
             ev_lock,
             training,
             {"verdict": "KEEP_M0_PRICE_ONLY"},
-                expected_seeds=expected_seeds,
+            expected_seeds=expected_seeds,
             dev_period=("2024-01-01", "2024-12-31"),
             lockbox_period=("2025-01-01", "2026-12-31"),
             fold_records=fold_records,
@@ -889,7 +887,7 @@ def test_post_model_audit_rejects_missing_preds_duplicate_folds_and_failed_train
             ev_lock or ev_lock_clean,
             train or training,
             {"verdict": "KEEP_M0_PRICE_ONLY"},
-                expected_seeds=(11, 22),
+            expected_seeds=(11, 22),
             dev_period=("2024-01-01", "2024-12-31"),
             lockbox_period=("2025-01-01", "2026-12-31"),
             fold_records=records if fold_records is None else fold_records,
@@ -987,9 +985,7 @@ def test_post_model_audit_handles_malformed_training_audit_without_crashing() ->
         "issues": ["junk", {"code": "x", "severity": "bogus", "count": "oops", "detail": 1}],
         "summary": {"n_seed_runs": "bad"},
     }
-    audit = audit_oof_post_model(
-        oof, ev, ev, bad_training, {"verdict": "KEEP_M0_PRICE_ONLY"}
-    )
+    audit = audit_oof_post_model(oof, ev, ev, bad_training, {"verdict": "KEEP_M0_PRICE_ONLY"})
     codes = {i["code"] for i in audit["issues"]}
     assert "invalid_training_audit_issue" in codes
     assert "training_audit_failed" in codes
@@ -1048,9 +1044,7 @@ def test_post_model_audit_malformed_oof_dtypes_and_values_do_not_crash() -> None
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
 
     def _audit(frame: pl.DataFrame) -> PostModelAuditResult:
-        return audit_oof_post_model(
-            frame, ev, ev, training, {"verdict": "KEEP_M0_PRICE_ONLY"}
-        )
+        return audit_oof_post_model(frame, ev, ev, training, {"verdict": "KEEP_M0_PRICE_ONLY"})
 
     date_str = _audit(base.with_columns(pl.col("session_date").cast(pl.String)))
     assert "invalid_oof_session_date_dtype" in {i["code"] for i in date_str["issues"]}

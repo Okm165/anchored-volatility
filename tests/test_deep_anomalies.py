@@ -273,9 +273,7 @@ def test_verdict_strictness_and_split_eval_structural_tamper_audits() -> None:
     ev_lock = _split_eval(oof, "lockbox")
     training: dict[str, Any] = {"passed": True, "issues": [], "summary": {"n_seed_runs": 4}}
     verdict = {"verdict": "KEEP_M0_PRICE_ONLY"}
-    clean = audit_oof_post_model(
-        oof, ev_dev, ev_lock, training, verdict, expected_seeds=(11, 22)
-    )
+    clean = audit_oof_post_model(oof, ev_dev, ev_lock, training, verdict, expected_seeds=(11, 22))
     assert clean["passed"] is True, clean["issues"]
 
     cases: list[tuple[str, dict[str, Any], str]] = []

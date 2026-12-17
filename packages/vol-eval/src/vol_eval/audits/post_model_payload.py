@@ -61,9 +61,7 @@ def audit_calibration(split_name: str, model: str, cal: Mapping[str, Any]) -> li
     return issues
 
 
-def _audit_models(
-    split_name: str, ev: Mapping[str, Any], issues: list[AuditIssue]
-) -> list[str]:
+def _audit_models(split_name: str, ev: Mapping[str, Any], issues: list[AuditIssue]) -> list[str]:
     parsed_models = strict_string_list(ev.get("models", []))
     models: list[str] = []
     if parsed_models is None:

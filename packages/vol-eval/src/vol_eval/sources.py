@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any, cast
 from vol_core.algebra import Err
 from vol_data.adapters import (
     AlpacaBarsAdapter,
-    AlpacaCredentials,
     AlpacaNewsAdapter,
     CboeAdapter,
 )
+from vol_data.adapters import AlpacaCredentials as AlpacaCredentials
 from vol_data.contracts import IngestRequest
 from vol_data.ingestion import ingest_dataset
 from vol_data.lake import default_bronze_layout

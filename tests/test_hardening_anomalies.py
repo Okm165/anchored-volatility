@@ -573,9 +573,7 @@ def test_post_model_audit_eval_consistency_mcs_failure_and_verdict_coherence() -
         i["code"] == "dev_mcs_failed" and i["severity"] == "error" for i in res_mcs["issues"]
     )
 
-    bad_val = audit_oof_post_model(
-        oof, ev_dev, ev_lock, training, {"verdict": "BOGUS"}
-    )
+    bad_val = audit_oof_post_model(oof, ev_dev, ev_lock, training, {"verdict": "BOGUS"})
     assert any(i["code"] == "invalid_verdict_value" for i in bad_val["issues"])
     assert bad_val["passed"] is False
 

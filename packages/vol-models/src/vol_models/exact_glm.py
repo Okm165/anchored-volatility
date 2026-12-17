@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Final, cast
 import numpy as np
 from beartype import beartype
 from jaxtyping import Float, jaxtyped  # pyright: ignore[reportUnknownVariableType]
-from scipy import optimize
+from scipy import optimize as optimize
 from vol_core.validation import is_quantile_pair
 from vol_core.values import coerce_finite_float
 

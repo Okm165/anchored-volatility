@@ -172,7 +172,7 @@ def _verdict_reasons(
         return reasons
     if not (dev_ok and lock_ok):
         reasons.append(
-            "conservative fallback: both dev and post-cutoff " "lockbox are required to promote"
+            "conservative fallback: both dev and post-cutoff lockbox are required to promote"
         )
         return reasons
     for split_name, conditions in (("dev", dev_conditions), ("lockbox", lockbox_conditions)):

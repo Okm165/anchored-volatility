@@ -251,9 +251,7 @@ def test_exact_context_cross_attention_architecture_blueprint() -> None:
     # Decoupled AdamW parameter groups exactly as specified.
     groups = build_adamw_param_groups(net)
     assert len(groups) == 3
-    by_cfg = {
-        (g["lr"], g["weight_decay"]): {id(p) for p in g["params"]} for g in groups
-    }
+    by_cfg = {(g["lr"], g["weight_decay"]): {id(p) for p in g["params"]} for g in groups}
     all_named = {id(p): name for name, p in net.named_parameters()}
     decay_ids = by_cfg[(1e-3, 5e-2)]
     no_decay_ids = by_cfg[(1e-3, 0.0)]
@@ -315,9 +313,7 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
     )
     neural_dtype = net.plr.frequencies.dtype
     x_neural = x.to(dtype=neural_dtype)
-    clean_emb = torch.where(valid.unsqueeze(-1), emb, torch.zeros_like(emb)).to(
-        dtype=neural_dtype
-    )
+    clean_emb = torch.where(valid.unsqueeze(-1), emb, torch.zeros_like(emb)).to(dtype=neural_dtype)
 
     # PLR (8 x 16 frequencies x 8 dims -> 64) -> Linear(64->64) -> RMSNorm -> SiLU.
     angles = (2.0 * math.pi) * x_neural.unsqueeze(-1) * net.plr.frequencies.unsqueeze(0)
@@ -338,9 +334,7 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
     attn = net.news_xattn
     news_tokens = torch.nn.functional.linear(clean_emb, net.news_proj.weight)
     q = attn.q_head_norm(
-        torch.nn.functional.linear(
-            rms_norm(market_state, attn.norm_q), attn.q_proj.weight
-        )
+        torch.nn.functional.linear(rms_norm(market_state, attn.norm_q), attn.q_proj.weight)
         .view(bsz, 1, attn.n_heads, attn.head_dim)
         .transpose(1, 2)
     )
@@ -356,9 +350,7 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
         .transpose(1, 2)
     )
     k_sink = rms_norm(attn.k_sink, attn.k_head_norm).expand(bsz, -1, -1, -1)
-    v_sink = torch.zeros(
-        bsz, attn.n_heads, 1, attn.head_dim, dtype=news_tokens.dtype
-    )
+    v_sink = torch.zeros(bsz, attn.n_heads, 1, attn.head_dim, dtype=news_tokens.dtype)
     k_full = torch.cat([k_sink, k_news], dim=2)
     v_full = torch.cat([v_sink, v_news], dim=2)
     decay = torch.nn.functional.softplus(attn.raw_decay).view(1, attn.n_heads, 1, 1)
@@ -367,9 +359,7 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
     news_bias = torch.where(
         valid_4d, -decay * dt_clean, torch.full_like(decay * dt_clean, float("-inf"))
     )
-    attn_bias = torch.cat(
-        [torch.zeros(bsz, attn.n_heads, 1, 1, dtype=q.dtype), news_bias], dim=-1
-    )
+    attn_bias = torch.cat([torch.zeros(bsz, attn.n_heads, 1, 1, dtype=q.dtype), news_bias], dim=-1)
     weights = torch.softmax(
         (q @ k_full.transpose(-1, -2)) / math.sqrt(attn.head_dim) + attn_bias, dim=-1
     )
@@ -378,9 +368,9 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
 
     # Pre-RMSNorm SwiGLU (bias=False).
     ffn = net.news_ffn
-    gate, up = torch.nn.functional.linear(
-        rms_norm(news_ctx, ffn.norm), ffn.w_gate_up.weight
-    ).chunk(2, dim=-1)
+    gate, up = torch.nn.functional.linear(rms_norm(news_ctx, ffn.norm), ffn.w_gate_up.weight).chunk(
+        2, dim=-1
+    )
     news_ctx = news_ctx + torch.nn.functional.linear(
         torch.nn.functional.silu(gate) * up, ffn.w_down.weight
     )
@@ -389,20 +379,15 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
     head = net.head
     fused = torch.cat([market_state, news_ctx], dim=-1)
     h = rms_norm(fused, head.norm1).unsqueeze(1) * head.r_adapter.unsqueeze(0)
-    h = torch.nn.functional.silu(
-        torch.nn.functional.linear(h, head.fc1.weight, head.fc1.bias)
-    )
+    h = torch.nn.functional.silu(torch.nn.functional.linear(h, head.fc1.weight, head.fc1.bias))
     h = h + torch.nn.functional.silu(
-        torch.nn.functional.linear(
-            rms_norm(h, head.norm2), head.fc2.weight, head.fc2.bias
-        )
+        torch.nn.functional.linear(rms_norm(h, head.norm2), head.fc2.weight, head.fc2.bias)
     )
     delta_manual = torch.einsum("bkd,kd->bk", h, head.head_weight) + head.head_bias.unsqueeze(0)
     eta_ref = float(net.eta_ref.item())
-    eta_manual = (
-        eta_anchor_manual
-        + torch.tanh(net.res_gate) * delta_manual
-    ).clamp(eta_ref - cfg.eta_half_width, eta_ref + cfg.eta_half_width)
+    eta_manual = (eta_anchor_manual + torch.tanh(net.res_gate) * delta_manual).clamp(
+        eta_ref - cfg.eta_half_width, eta_ref + cfg.eta_half_width
+    )
 
     with torch.no_grad():
         eta_anchor, delta_eta = net.forward_components(x, emb, dt, valid)
@@ -411,12 +396,8 @@ def test_cross_attention_forward_matches_context_formulas_step_by_step() -> None
     assert torch.allclose(eta_anchor, eta_anchor_manual, rtol=1e-6, atol=1e-6)
     assert torch.allclose(delta_eta, delta_manual, rtol=1e-4, atol=1e-4)
     assert torch.allclose(eta, eta_manual, rtol=1e-4, atol=1e-4)
-    assert torch.allclose(
-        pred, torch.exp(eta_manual.double()).mean(dim=-1), rtol=1e-4, atol=1e-6
-    )
-    assert torch.allclose(
-        pred, torch.exp(eta.double()).mean(dim=-1), rtol=1e-12, atol=0.0
-    )
+    assert torch.allclose(pred, torch.exp(eta_manual.double()).mean(dim=-1), rtol=1e-4, atol=1e-6)
+    assert torch.allclose(pred, torch.exp(eta.double()).mean(dim=-1), rtol=1e-12, atol=0.0)
 
     # Quiet day (all invalid, NaNs in padded slots) gives exact zero cross-attn context.
     quiet_valid = torch.zeros(bsz, seq, dtype=torch.bool)
