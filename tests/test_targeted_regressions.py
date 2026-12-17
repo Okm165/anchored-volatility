@@ -220,6 +220,34 @@ def test_glm_bfgs_fallback_handles_failed_and_nonfinite_gradient(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("crash_at_replace", "committed"), [(2, False), (3, True)])
+def test_text_cache_recovers_from_crash_between_commit_swaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crash_at_replace: int, committed: bool
+) -> None:
+    import os
+
+    TextEmbeddingCache(tmp_path, _UnitEncoder("cache-v1")).encode_texts_cached(["alpha headline"])
+    real_replace = os.replace
+    calls = 0
+
+    def crashing_replace(src: Any, dst: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == crash_at_replace:
+            raise RuntimeError("simulated crash")
+        real_replace(src, dst)
+
+    cache = TextEmbeddingCache(tmp_path, _UnitEncoder("cache-v1"))
+    monkeypatch.setattr(os, "replace", crashing_replace)
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        cache.encode_texts_cached(["beta headline"])
+    monkeypatch.undo()
+    # Crash after staging meta (2) rolls back; crash after the parquet swap (3) rolls forward.
+    reopened = TextEmbeddingCache(tmp_path, _UnitEncoder("cache-v1"))
+    assert len(reopened) == (2 if committed else 1)
+    assert not (tmp_path / "cache-v1" / "meta.json.pending").exists()
+
+
 def test_text_cache_checksums_atomic_rollback_and_concurrent_merge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

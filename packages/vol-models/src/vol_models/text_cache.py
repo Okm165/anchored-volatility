@@ -99,6 +99,7 @@ class TextEmbeddingCache:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._parquet = self.cache_dir / "embeddings.parquet"
         self._meta = self.cache_dir / "meta.json"
+        self._pending_meta = self.cache_dir / "meta.json.pending"
         self._cache: dict[str, np.ndarray] = {}
         with _cache_lock(self.cache_dir):
             self._load()
@@ -201,7 +202,29 @@ class TextEmbeddingCache:
             )
         return entries
 
+    def _recover_pending_commit(self) -> None:
+        """Finish or roll back a flush interrupted between its two file swaps.
+
+        ``_flush`` stages the new meta as ``meta.json.pending`` before swapping in
+        the parquet.  If the parquet already matches the pending checksum the
+        commit is rolled forward; otherwise the parquet swap never happened and
+        the stale pending meta is discarded.  Caller must hold the cache lock.
+        """
+        if not self._pending_meta.exists():
+            return
+        try:
+            pending_sha = json.loads(self._pending_meta.read_text(encoding="utf-8")).get(
+                "embeddings_sha256"
+            )
+        except Exception:
+            pending_sha = None
+        if self._parquet.exists() and _file_sha256(self._parquet) == pending_sha:
+            os.replace(self._pending_meta, self._meta)
+        else:
+            self._pending_meta.unlink()
+
     def _load(self) -> None:
+        self._recover_pending_commit()
         meta_exists = self._meta.exists()
         parquet_exists = self._parquet.exists()
         if meta_exists and not parquet_exists:
@@ -222,6 +245,7 @@ class TextEmbeddingCache:
         if not self._dirty:
             return
         with _cache_lock(self.cache_dir):
+            self._recover_pending_commit()
             # Merge entries written by concurrent cache instances so writers do not
             # silently drop each other's embeddings.  Validate the full on-disk
             # snapshot (meta schema/count + parquet checksum) before mutating it.
@@ -269,8 +293,10 @@ class TextEmbeddingCache:
                 mtmp.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
                 with mtmp.open("rb") as handle:
                     os.fsync(handle.fileno())
+                # Two-phase commit: stage meta, swap parquet, then promote meta.
+                os.replace(mtmp, self._pending_meta)
                 os.replace(tmp, self._parquet)
-                os.replace(mtmp, self._meta)
+                os.replace(self._pending_meta, self._meta)
             finally:
                 for leftover in (tmp, mtmp):
                     if leftover.exists():
