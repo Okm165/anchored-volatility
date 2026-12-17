@@ -109,5 +109,6 @@ python-version = "3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -p no:tach --strict-markers --strict-config"
+xfail_strict = true
 filterwarnings = ["ignore::DeprecationWarning"]

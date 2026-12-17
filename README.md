@@ -208,7 +208,7 @@ Five packages with a strict one-way DAG (`vol-core` -> `vol-data` /
 .venv/bin/basedpyright
 .venv/bin/pyrefly check
 .venv/bin/tach check
-.venv/bin/pytest -q -p no:tach
+.venv/bin/pytest -q
 ```
 
 Tests cover the decay monoid, BNS identity, QLIKE convexity/scale equivariance,
