@@ -1,26 +1,43 @@
 # Anchored Volatility
 
 [![CI](https://github.com/Okm165/anchored-volatility/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Okm165/anchored-volatility/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3120/)
+[![Packaging: uv](https://img.shields.io/badge/packaging-uv-DE5FE9)](https://docs.astral.sh/uv/)
 
-Exact cross-attention volatility modeling for VTI next-session realized variance.
+**Point-in-time cross-attention volatility modeling for VTI next-session realized variance.**
 
-The model architecture and training contract are pinned by the tests in
-[`tests/test_context_alignment.py`](tests/test_context_alignment.py).
+`anchored-volatility` is a leakage-controlled research pipeline for predicting
+VTI's next-session regular-session 5-minute realized variance. It combines
+lagged realized-volatility state, lagged CBOE implied-volatility surfaces, and
+strictly pre-cutoff news text around a single final model:
+[`AnchoredNewsVolatilityNet`](packages/vol-models/src/vol_models/neural/anchored.py).
 
-`anchored-volatility` is a point-in-time research pipeline that predicts the
-**next-session broad-market realized variance (RV)** of VTI from three strictly
-causal information streams. The final model, `AnchoredNewsVolatilityNet`, is the
-only neural model trained in the pipeline and in the standalone experiments.
+> **Research outcome.** The final model is an honest falsification study: it
+> did not deliver a validated improvement over its fold-local convex QLIKE
+> anchor. See [Results](#results) and [`RESULTS.md`](RESULTS.md) for the full
+> evidence.
+
+## Contents
+
+- [Overview](#overview)
+- [Final model](#final-model--anchorednewsvolatilitynet)
+- [Evaluation geometry and leakage controls](#evaluation-geometry-and-leakage-controls)
+- [Results](#results)
+- [Quickstart](#quickstart)
+- [Repository layout](#repository-layout)
+- [Verification](#verification)
+- [Generated outputs](#generated-outputs)
 
 ## Overview
 
 The pipeline predicts regular-session 5-minute realized variance of VTI on XNYS
 session `t` using only information available at **09:25:00 America/New_York**:
 
-1. **Past realized volatility** — VTI regular-session 5-minute bars through session
-   `t-1` close, decomposed via BNS `RV = C + J`, then folded through exact 4-tuple
-   normalized exponential-decay monoid kernels (`h_f = 3d`, `h_s = 22d`) into
-   exponential path memories and Studentized leverage `z_f`, `z_s`.
+1. **Past realized volatility** — VTI regular-session 5-minute bars through
+   session `t-1` close, decomposed via BNS `RV = C + J`, then folded through
+   exact 4-tuple normalized exponential-decay monoid kernels (`h_f = 3d`,
+   `h_s = 22d`) into exponential path memories and Studentized leverage `z_f`,
+   `z_s`.
 2. **Current implied volatility** — CBOE daily closes strictly lagged to session
    `t-1`: `ln(VIX_{t-1}^2 / 252)` and `ln(VIX3M_{t-1} / VIX_{t-1})`. `VVIX` and
    `SKEW` are retained as diagnostic surface fields.
@@ -30,13 +47,15 @@ session `t` using only information available at **09:25:00 America/New_York**:
 
 The target is `y_rv = RV_t`, the upcoming regular-session realized variance after
 the cutoff. Incomplete and half-day sessions are excluded from targets and model
-eligibility. Its fold-local convex GLM anchor provides the `M0` baseline.
+eligibility. The fold-local convex GLM anchor provides the `M0` baseline.
 
 ## Final model — `AnchoredNewsVolatilityNet`
 
 Implementation:
 [`packages/vol-models/src/vol_models/neural/`](packages/vol-models/src/vol_models/neural)
 (`anchored.py`, `layers.py`, `training.py`, `training_data.py`, `exact_net.py`).
+The architecture and training contract are pinned by
+[`tests/test_context_alignment.py`](tests/test_context_alignment.py).
 
 - **Market path:** 8 `M0_FEATURES` (`ln_c_f`, `ln_c_s`, `ln_j_f`, `z_f`, `z_s`,
   `ln_vix_var`, `vix_term_slope`, `ln_gap_days`) -> fold-local Winsor
