@@ -1,0 +1,113 @@
+[project]
+name = "anchored-volatility"
+version = "0.1.0"
+description = "Point-in-time anchored cross-attention volatility predictor pipeline (VTI next-session 5m RV)"
+readme = "README.md"
+keywords = [
+    "volatility",
+    "realized-variance",
+    "cross-attention",
+    "point-in-time",
+    "vti",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "vol-core",
+    "vol-data",
+    "vol-features",
+    "vol-models",
+    "vol-eval",
+]
+
+[project.optional-dependencies]
+cpu = ["torch>=2.9.1"]
+rocm = ["torch>=2.9.1; sys_platform == 'linux'", "triton-rocm>=3.7.1; sys_platform == 'linux'"]
+cu128 = ["torch>=2.9.1; sys_platform == 'linux'"]
+
+[project.urls]
+Homepage = "https://github.com/Okm165/anchored-volatility"
+Repository = "https://github.com/Okm165/anchored-volatility"
+Issues = "https://github.com/Okm165/anchored-volatility/issues"
+
+[tool.uv]
+conflicts = [
+    [
+        { extra = "cpu" },
+        { extra = "rocm" },
+        { extra = "cu128" },
+    ],
+]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+vol-core = { workspace = true }
+vol-data = { workspace = true }
+vol-features = { workspace = true }
+vol-models = { workspace = true }
+vol-eval = { workspace = true }
+triton-rocm = { index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" }
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu128", extra = "cu128", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.1"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.115",
+    "ruff>=0.8",
+    "basedpyright>=1.40",
+    "pyrefly>=1.5",
+    "scipy-stubs>=1.18",
+    "tach>=0.20",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["data", "artifacts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "TCH", "RUF"]
+
+[tool.basedpyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+reportMatchNotExhaustive = "error"
+reportUnknownMemberType = "warning"
+reportMissingTypeStubs = "none"
+include = ["packages/*/src", "tests"]
+
+[tool.pyrefly]
+project-includes = ["packages/*/src", "tests"]
+python-version = "3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning"]

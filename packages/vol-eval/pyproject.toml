@@ -1,0 +1,34 @@
+[project]
+name = "vol-eval"
+version = "0.1.0"
+description = "Rolling walk-forward evaluation, audits, artifacts, and CLI."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "vol-core",
+    "vol-models",
+    "vol-data",
+    "vol-features",
+    "polars>=2.1",
+    "pandas>=2.2",
+    "numpy>=2.1",
+    "scipy>=1.14",
+    "arch>=8.0",
+    "torch>=2.9.1",
+    "transformers>=5.0",
+]
+
+[project.scripts]
+anchored-vol = "vol_eval.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vol_eval"]
+
+[tool.uv.sources]
+vol-core = { workspace = true }
+vol-models = { workspace = true }
+vol-data = { workspace = true }
+vol-features = { workspace = true }

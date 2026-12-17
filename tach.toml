@@ -1,0 +1,30 @@
+# Enforced acyclic package DAG. All IO lives in vol-data; the CLI in vol-eval
+# orchestrates the one-way pipeline without any back-edge.
+source_roots = [
+    "packages/vol-core/src",
+    "packages/vol-data/src",
+    "packages/vol-features/src",
+    "packages/vol-models/src",
+    "packages/vol-eval/src",
+]
+exclude = ["tests", ".venv", "data", "artifacts"]
+
+[[modules]]
+path = "vol_core"
+depends_on = []
+
+[[modules]]
+path = "vol_data"
+depends_on = ["vol_core"]
+
+[[modules]]
+path = "vol_features"
+depends_on = ["vol_core"]
+
+[[modules]]
+path = "vol_models"
+depends_on = ["vol_core"]
+
+[[modules]]
+path = "vol_eval"
+depends_on = ["vol_core", "vol_data", "vol_features", "vol_models"]
