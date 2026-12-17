@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import polars as pl
+from vol_core.hashing import sha256_file
 from vol_core.qlike import patton_qlike
 from vol_core.values import json_safe
 from vol_data.io import (
     LakePaths,
     read_sha256_manifest,
-    sha256_file,
     validate_relative_posix_path,
     write_json_atomic,
     write_parquet_atomic,

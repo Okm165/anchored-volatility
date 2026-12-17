@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import polars as pl
 import pytest
+from vol_core.hashing import sha256_file
 from vol_core.result import Err, Ok
 from vol_data.adapters import (
     AlpacaBarsAdapter,
@@ -23,7 +24,6 @@ from vol_data.adapters import (
 from vol_data.io import (
     dataframe_content_sha256,
     read_sha256_manifest,
-    sha256_file,
     update_sha256_manifest,
     write_json_atomic,
     write_parquet_atomic,

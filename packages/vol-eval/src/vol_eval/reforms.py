@@ -7,9 +7,10 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from vol_core.hashing import sha256_file
 from vol_core.validation import is_strict_int
 from vol_core.values import canonical_json, json_safe
-from vol_data.io import dataframe_content_sha256, sha256_file
+from vol_data.io import dataframe_content_sha256
 from vol_features.panel_schema import MARKET_FEATURES
 from vol_models.neural.text_config import MAX_CHRONO_CHECKPOINT_YEAR
 

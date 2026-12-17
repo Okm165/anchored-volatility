@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
-from vol_data.io import sha256_file
+from vol_core.hashing import sha256_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

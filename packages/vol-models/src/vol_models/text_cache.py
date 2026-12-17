@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import numpy.typing as npt
 import polars as pl
+from vol_core.hashing import sha256_file
 from vol_core.validation import is_sha256_hex, is_strict_int
 
 if TYPE_CHECKING:
@@ -69,14 +70,6 @@ def _cache_lock(cache_dir: Path) -> Generator[None, None, None]:
             yield
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class TextEmbeddingCache:
@@ -194,7 +187,7 @@ class TextEmbeddingCache:
         stored_sha = loaded_meta.get("embeddings_sha256")
         if not is_sha256_hex(stored_sha):
             raise ValueError("Embedding cache meta.json missing or malformed embeddings_sha256")
-        actual_sha = _file_sha256(self._parquet)
+        actual_sha = sha256_file(self._parquet)
         if actual_sha != stored_sha:
             raise ValueError(
                 f"Embedding cache parquet checksum mismatch in {self.cache_dir}: "
@@ -218,7 +211,7 @@ class TextEmbeddingCache:
             )
         except Exception:
             pending_sha = None
-        if self._parquet.exists() and _file_sha256(self._parquet) == pending_sha:
+        if self._parquet.exists() and sha256_file(self._parquet) == pending_sha:
             os.replace(self._pending_meta, self._meta)
         else:
             self._pending_meta.unlink()
@@ -280,7 +273,7 @@ class TextEmbeddingCache:
                 df.write_parquet(tmp, compression="zstd")
                 with tmp.open("rb") as handle:
                     os.fsync(handle.fileno())
-                parquet_sha = _file_sha256(tmp)
+                parquet_sha = sha256_file(tmp)
                 meta: dict[str, Any] = {
                     "model_id": self.model_id,
                     "embedding_dim": self.dim,

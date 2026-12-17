@@ -194,7 +194,7 @@ Five packages with a strict one-way DAG (`vol-core` -> `vol-data` /
 
 | Package | Responsibility |
 | --- | --- |
-| `vol-core` | Pure math: normalized decay monoid, BNS, Result ADT, validation/audit primitives, QLIKE helpers. |
+| `vol-core` | Pure primitives: normalized decay monoid, BNS, QLIKE, Result ADT, SHA-256 hashing, validation/audit helpers. |
 | `vol-data` | XNYS calendar, schemas, bronze/silver QA gates, Alpaca/CBOE adapters, atomic lake IO and SHA-256 manifests. |
 | `vol-features` | Causal 09:25 ET panel: target/memory kernels, lagged vol surface, strict-cutoff news counts, most-recent-64 24h text window. |
 | `vol-models` | Convex QLIKE GLM anchor, checkpoint-isolated ChronoBERT cache/tensors, and exact `AnchoredNewsVolatilityNet` cross-attention model. |

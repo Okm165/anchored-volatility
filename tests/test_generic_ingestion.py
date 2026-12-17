@@ -229,7 +229,8 @@ def test_verify_sha256_manifest_exact_rejects_duplicate_nonhex_backslash_and_sym
     tmp_path: Path,
 ) -> None:
     import pytest
-    from vol_data.io import sha256_file, verify_sha256_manifest_exact
+    from vol_core.hashing import sha256_file
+    from vol_data.io import verify_sha256_manifest_exact
 
     root = tmp_path / "root"
     req = IngestRequest(

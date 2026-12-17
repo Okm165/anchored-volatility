@@ -751,7 +751,7 @@ def test_verified_panel_report_structure_and_hash_guards(tmp_path: Path) -> None
     paths["panel"].parent.mkdir(parents=True, exist_ok=True)
     # Empty schema-valid frame is enough for load_verified_panel (content audits happen earlier).
     write_parquet_atomic(pl.DataFrame(schema=PANEL_SCHEMA), paths["panel"])
-    from vol_data.io import sha256_file
+    from vol_core.hashing import sha256_file
 
     panel_hash = sha256_file(paths["panel"])
     report = _minimal_verified_report(cfg, panel_hash)

@@ -10,15 +10,10 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import numpy.typing as npt
 import polars as pl
+from vol_core.hashing import sha256_file
 from vol_core.values import coerce_date, json_safe
 from vol_data.calendar import UTC, session_frame, session_schedule
-from vol_data.io import (
-    LakePaths,
-    is_sha256_hex,
-    sha256_file,
-    write_json_atomic,
-    write_parquet_atomic,
-)
+from vol_data.io import LakePaths, is_sha256_hex, write_json_atomic, write_parquet_atomic
 from vol_data.lake import bronze_paths, gold_paths, silver_paths
 from vol_data.quality import DataQualityError, audit_bars, audit_cboe, audit_news
 from vol_data.schemas import MarketDataCollection
