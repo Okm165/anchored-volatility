@@ -202,7 +202,10 @@ Five packages with a strict one-way DAG (`vol-core` -> `vol-data` /
 ## Verification
 
 ```bash
-.venv/bin/ruff check packages tests
+.venv/bin/ruff check packages tests scripts
+.venv/bin/ruff format --check packages tests scripts
+.venv/bin/basedpyright
+.venv/bin/pyrefly check
 .venv/bin/tach check
 .venv/bin/pytest -q -p no:tach
 ```
