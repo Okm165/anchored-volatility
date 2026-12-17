@@ -30,6 +30,10 @@ class PipelineError(RuntimeError):
     """Domain pipeline failure with a user-actionable message."""
 
 
+class CredentialsError(PipelineError):
+    """Live data credentials are missing or invalid."""
+
+
 @dataclass(frozen=True)
 class RunConfig:
     # Instrument identity (single-asset default; all ingestion/layout layers are entity-generic)

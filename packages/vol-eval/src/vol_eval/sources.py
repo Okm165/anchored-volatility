@@ -18,7 +18,7 @@ from vol_data.ingestion import ingest_dataset
 from vol_data.lake import default_bronze_layout
 from vol_data.providers import AlpacaCboeDataProvider, SyntheticDataProvider
 
-from vol_eval.config import PipelineError, RunConfig
+from vol_eval.config import CredentialsError, PipelineError, RunConfig
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,7 +67,7 @@ def ingest_live_bronze(root: Path, cfg: RunConfig) -> dict[str, Any]:
     cfg.validate()
     cred_res = AlpacaCredentials.from_env()
     if isinstance(cred_res, Err):
-        raise PipelineError(cred_res.error.message)
+        raise CredentialsError(cred_res.error.message)
     creds = cred_res.value
     provider = AlpacaCboeDataProvider(
         credentials=creds,

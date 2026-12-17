@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from vol_core.values import json_safe
 
+from vol_eval.config import CredentialsError
 from vol_eval.pipeline import (
     PipelineError,
     RunConfig,
@@ -86,8 +87,7 @@ def _add_config_args(p: argparse.ArgumentParser) -> None:
     )
     g.add_argument("--device-index", type=int, default=0)
     g.add_argument("--cpu", action="store_true", help="Force CPU even if a GPU is available")
-    g.add_argument("--verify-rocm-parity", action="store_true", default=None)
-    g.add_argument("--no-verify-rocm-parity", action="store_true")
+    g.add_argument("--verify-rocm-parity", action=argparse.BooleanOptionalAction, default=None)
 
 
 def build_config(args: argparse.Namespace) -> RunConfig:
@@ -108,10 +108,8 @@ def build_config(args: argparse.Namespace) -> RunConfig:
             kwargs[opt.field] = val
     if getattr(args, "seeds", None):
         kwargs["seeds"] = tuple(int(x.strip()) for x in args.seeds.split(",") if x.strip())
-    if getattr(args, "no_verify_rocm_parity", False):
-        kwargs["verify_rocm_parity"] = False
-    if getattr(args, "verify_rocm_parity", None) is True:
-        kwargs["verify_rocm_parity"] = True
+    if getattr(args, "verify_rocm_parity", None) is not None:
+        kwargs["verify_rocm_parity"] = bool(args.verify_rocm_parity)
     cfg = RunConfig.from_dict({**base.to_dict(), **kwargs})
     cfg.validate()
     return cfg
@@ -121,14 +119,15 @@ def _print_json(payload: Any) -> None:
     print(json.dumps(json_safe(payload), indent=2, sort_keys=True, ensure_ascii=False))
 
 
-def _execute(action: Callable[[], dict[str, Any] | None], *, credential_exit: bool = False) -> int:
+def _execute(action: Callable[[], dict[str, Any] | None]) -> int:
+    """Run a command; domain errors exit cleanly (2 for credentials), bugs keep tracebacks."""
     try:
         payload = action()
+    except CredentialsError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     except PipelineError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 2 if credential_exit and "credentials" in str(exc).lower() else 1
-    except Exception as exc:
-        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     if payload is None:
         return 1
@@ -147,8 +146,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             device_index=args.device_index,
             prefer_cpu=bool(args.cpu),
             do_ingest=not bool(args.use_existing_bronze),
-        ),
-        credential_exit=True,
+        )
     )
 
 
@@ -160,7 +158,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         if args.source == "synthetic"
         else (lambda: ingest_live_bronze(root, cfg))
     )
-    return _execute(action, credential_exit=True)
+    return _execute(action)
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
@@ -192,16 +190,12 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 def cmd_train(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     cfg = build_config(args)
-    try:
-        prepared, source_meta = load_prepared_for_train(root, cfg)
-    except PipelineError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
-    accel = configure_accelerator(
-        device_index=args.device_index, deterministic=True, prefer_cpu=bool(args.cpu)
-    )
 
     def run() -> dict[str, Any]:
+        prepared, source_meta = load_prepared_for_train(root, cfg)
+        accel = configure_accelerator(
+            device_index=args.device_index, deterministic=True, prefer_cpu=bool(args.cpu)
+        )
         walk = run_rolling_walk_forward(prepared.panel, cfg, accel=accel, root=root)
         summary, _ = evaluate_and_write(
             root=root, cfg=cfg, accel=accel, source_meta=source_meta, prepared=prepared, walk=walk
@@ -249,16 +243,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_train = sub.add_parser(
         "train",
+        aliases=["evaluate"],
         help="Stage 3/4: rolling walk-forward, DM-HLN, MCS, lockbox verdict, REFORMS manifest",
     )
     _add_config_args(p_train)
     p_train.set_defaults(func=cmd_train)
-
-    p_eval = sub.add_parser(
-        "evaluate", help="Alias for train/evaluate from an existing gold panel with frozen config"
-    )
-    _add_config_args(p_eval)
-    p_eval.set_defaults(func=cmd_train)
     return parser
 
 
